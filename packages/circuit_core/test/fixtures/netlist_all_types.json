@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "ground": "0",
+  "elements": [
+    {"id": "V1", "type": "V", "nodes": ["1", "0"], "value": 10},
+    {"id": "I1", "type": "I", "nodes": ["0", "2"], "value": 0.5},
+    {"id": "R1", "type": "R", "nodes": ["1", "2"], "value": 2000},
+    {
+      "id": "E1",
+      "type": "VCVS",
+      "nodes": ["3", "0"],
+      "value": 2,
+      "control": {"voltage": ["1", "0"]}
+    },
+    {
+      "id": "G1",
+      "type": "VCCS",
+      "nodes": ["0", "4"],
+      "value": 0.5,
+      "control": {"voltage": ["3", "0"]}
+    },
+    {
+      "id": "H1",
+      "type": "CCVS",
+      "nodes": ["5", "0"],
+      "value": 3,
+      "control": {"current": "R1"}
+    },
+    {
+      "id": "F1",
+      "type": "CCCS",
+      "nodes": ["0", "6"],
+      "value": 1.5,
+      "control": {"current": "V1"}
+    }
+  ]
+}

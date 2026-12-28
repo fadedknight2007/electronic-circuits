@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "parts": [
+    {
+      "id": "V1",
+      "type": "V",
+      "pins": [[0, 0], [0, 10]],
+      "value": 10,
+      "confidence": 0.95
+    },
+    {
+      "id": "I1",
+      "type": "I",
+      "pins": [[10, 10], [10, 0]],
+      "value": 2
+    },
+    {
+      "id": "R1",
+      "type": "R",
+      "pins": [[0, 0], [10, 0]],
+      "value": 1000,
+      "confidence": 0.8
+    },
+    {
+      "id": "E1",
+      "type": "VCVS",
+      "pins": [[20, 0], [20, 10]],
+      "value": 2,
+      "control": {"voltage": [[0, 0], [0, 10]]},
+      "confidence": 0.9
+    },
+    {
+      "id": "G1",
+      "type": "VCCS",
+      "pins": [[30, 10], [30, 0]],
+      "value": 0.5,
+      "control": {"voltage": [[10, 0], [0, 10]]}
+    },
+    {
+      "id": "H1",
+      "type": "CCVS",
+      "pins": [[40, 0], [40, 10]],
+      "value": 3,
+      "control": {"current": "R1"},
+      "confidence": 1.0
+    },
+    {
+      "id": "F1",
+      "type": "CCCS",
+      "pins": [[50, 10], [50, 0]],
+      "value": 4,
+      "control": {"current": "V1"},
+      "confidence": 0.75
+    },
+    {
+      "id": "GND1",
+      "type": "GND",
+      "pins": [[0, 10]]
+    }
+  ],
+  "wires": [
+    [[0, 0], [10, 0]],
+    [[0, 10], [10, 10], [20, 10]]
+  ]
+}
