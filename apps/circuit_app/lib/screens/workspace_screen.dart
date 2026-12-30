@@ -33,6 +33,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   String? _selectedPartId;
   int? _activeStepIndex;
+  int _canvasFitVersion = 0;
   Set<String> _highlightedPartIds = const {};
   Set<String> _highlightedNodes = const {};
 
@@ -44,7 +45,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _analysis = CircuitAnalysisResult.analyze(_schematic);
   }
 
-  void _applySchematic(Schematic next, {bool recordUndo = true}) {
+  void _applySchematic(
+    Schematic next, {
+    bool recordUndo = true,
+    bool refitCanvas = false,
+  }) {
     setState(() {
       if (recordUndo) {
         _undoStack.add(_schematic);
@@ -54,6 +59,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       _schematic = next;
       _hasCustomEdits = true;
+      if (refitCanvas) {
+        _canvasFitVersion++;
+      }
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _activeStepIndex = null;
       if (_selectedPartId != null &&
@@ -81,13 +89,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _selectedPresetIndex = index;
       _hasCustomEdits = false;
       _schematic = preset.schematic;
+      _canvasFitVersion++;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
     });
   }
 
   void _clearCircuit() {
-    _applySchematic(SchematicEditor.empty());
+    _applySchematic(SchematicEditor.empty(), refitCanvas: true);
     _showSnack('طرحواره پاک شد. یک مدار جدید ترسیم کنید.');
   }
 
@@ -315,88 +324,183 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       currentSchematic: _schematic,
     );
     if (!mounted || imported == null) return;
-    _applySchematic(imported);
+    _applySchematic(imported, refitCanvas: true);
     _showSnack('مدار از JSON بارگذاری و تحلیل شد.');
   }
 
   @override
   Widget build(BuildContext context) {
     final preset = sampleCircuits[_selectedPresetIndex];
+    final colorScheme = Theme.of(context).colorScheme;
+    final isCompactAppBar = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        titleSpacing: isCompactAppBar ? 12 : null,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.electrical_services_rounded, size: 22),
-            SizedBox(width: 8),
+            Icon(
+              Icons.electrical_services_rounded,
+              size: isCompactAppBar ? 20 : 22,
+            ),
+            const SizedBox(width: 8),
             Flexible(
               child: Text(
-                'تحلیلگر آموزشی مدارهای الکتریکی',
+                isCompactAppBar
+                    ? 'تحلیلگر مدار'
+                    : 'تحلیلگر آموزشی مدارهای الکتریکی',
+                maxLines: 1,
+                softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontSize: isCompactAppBar ? 16 : 17,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: _editMode
-                ? FilledButton.tonalIcon(
-                    onPressed: () => setState(() {
-                      _editMode = false;
-                      _activeTool = EditorTool.select;
-                    }),
-                    icon: const Icon(Icons.edit_rounded, size: 17),
-                    label: const Text('حالت ویرایش'),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: () => setState(() => _editMode = true),
-                    icon: const Icon(Icons.edit_outlined, size: 17),
-                    label: const Text('ویرایش مدار'),
+        actions: isCompactAppBar
+            ? [
+                IconButton(
+                  tooltip: _editMode ? 'خروج از حالت ویرایش' : 'ویرایش مدار',
+                  isSelected: _editMode,
+                  selectedIcon: const Icon(Icons.edit_rounded, size: 20),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    backgroundColor: _editMode
+                        ? colorScheme.secondaryContainer
+                        : Colors.transparent,
+                    foregroundColor: _editMode
+                        ? colorScheme.onSecondaryContainer
+                        : colorScheme.onSurfaceVariant,
                   ),
-          ),
-          const SizedBox(width: 6),
-          IconButton(
-            tooltip: 'ورود / خروج JSON',
-            icon: const Icon(Icons.data_object_rounded),
-            onPressed: _openJsonIo,
-          ),
-          IconButton(
-            tooltip: _showNodeBadges
-                ? 'مخفی کردن ولتاژ گره‌ها'
-                : 'نمایش ولتاژ گره‌ها',
-            icon: Icon(
-              _showNodeBadges
-                  ? Icons.label_rounded
-                  : Icons.label_off_outlined,
-            ),
-            onPressed: () =>
-                setState(() => _showNodeBadges = !_showNodeBadges),
-          ),
-          const SizedBox(width: 4),
-        ],
+                  onPressed: () => setState(() {
+                    _editMode = !_editMode;
+                    if (!_editMode) _activeTool = EditorTool.select;
+                  }),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'گزینه‌های بیشتر',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'toggle_badges') {
+                      setState(() => _showNodeBadges = !_showNodeBadges);
+                    } else if (value == 'json_io') {
+                      _openJsonIo();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'toggle_badges',
+                      child: Row(
+                        children: [
+                          Icon(
+                            _showNodeBadges
+                                ? Icons.label_off_outlined
+                                : Icons.label_rounded,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              _showNodeBadges
+                                  ? 'مخفی کردن ولتاژ گره‌ها'
+                                  : 'نمایش ولتاژ گره‌ها',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'json_io',
+                      child: Row(
+                        children: [
+                          Icon(Icons.data_object_rounded, size: 20),
+                          SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              'ورود / خروج JSON',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 4),
+              ]
+            : [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: _editMode
+                      ? FilledButton.tonalIcon(
+                          onPressed: () => setState(() {
+                            _editMode = false;
+                            _activeTool = EditorTool.select;
+                          }),
+                          icon: const Icon(Icons.edit_rounded, size: 17),
+                          label: const Text('حالت ویرایش'),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: () => setState(() => _editMode = true),
+                          icon: const Icon(Icons.edit_outlined, size: 17),
+                          label: const Text('ویرایش مدار'),
+                        ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'ورود / خروج JSON',
+                  icon: const Icon(Icons.data_object_rounded),
+                  onPressed: _openJsonIo,
+                ),
+                IconButton(
+                  tooltip: _showNodeBadges
+                      ? 'مخفی کردن ولتاژ گره‌ها'
+                      : 'نمایش ولتاژ گره‌ها',
+                  icon: Icon(
+                    _showNodeBadges
+                        ? Icons.label_rounded
+                        : Icons.label_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _showNodeBadges = !_showNodeBadges),
+                ),
+                const SizedBox(width: 4),
+              ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 900;
+          final isNarrow = constraints.maxWidth < 600;
           if (isWide) {
             return _buildWideLayout(preset);
           }
-          return _buildNarrowLayout(preset);
+          return _buildNarrowLayout(preset, isNarrow: isNarrow);
         },
       ),
     );
   }
 
-  Widget _buildTopStrips() {
+  Widget _buildTopStrips({required bool isNarrow}) {
     final colorScheme = Theme.of(context).colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: isNarrow
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6)
+              : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: colorScheme.surfaceContainerLow,
             border: Border(
@@ -407,18 +511,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                Text(
-                  'مدارهای نمونه:',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: colorScheme.onSurfaceVariant,
+                if (!isNarrow) ...[
+                  Text(
+                    'مدارهای نمونه:',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
+                  const SizedBox(width: 8),
+                ],
                 for (var i = 0; i < sampleCircuits.length; i++)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    padding: EdgeInsetsDirectional.only(end: isNarrow ? 6 : 8),
                     child: ChoiceChip(
                       label: Text(
                         sampleCircuits[i].title,
@@ -446,10 +552,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  Widget _buildCanvasArea(CircuitPreset preset) {
+  Widget _buildCanvasArea(CircuitPreset preset, {required bool isNarrow}) {
     final selectedPart = _findPart(_selectedPartId);
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(isNarrow ? 8 : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -459,7 +565,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               message: _analysis.errorMessage ?? '',
               involvedIds: _analysis.involvedIds,
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: isNarrow ? 8 : 10),
           ],
           Expanded(
             child: SchematicCanvas(
@@ -473,6 +579,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               activeTool: _activeTool,
               editMode: _editMode,
               showNodeBadges: _showNodeBadges,
+              fitKey: _canvasFitVersion,
               onPartSelected: _handlePartSelected,
               onNodeSelected: _handleNodeSelected,
               onGridTap: _handleGroundPlaced,
@@ -481,7 +588,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               onTwoPinPartPlaced: _handleTwoPinPartPlaced,
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: isNarrow ? 6 : 8),
           if (selectedPart != null)
             _SelectedPartBar(
               part: selectedPart,
@@ -552,11 +659,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     return Column(
       children: [
-        _buildTopStrips(),
+        _buildTopStrips(isNarrow: false),
         Expanded(
           child: Row(
             children: [
-              Expanded(child: _buildCanvasArea(preset)),
+              Expanded(child: _buildCanvasArea(preset, isNarrow: false)),
               Container(
                 width: 430,
                 decoration: BoxDecoration(
@@ -574,13 +681,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  Widget _buildNarrowLayout(CircuitPreset preset) {
+  Widget _buildNarrowLayout(CircuitPreset preset, {required bool isNarrow}) {
     final colorScheme = Theme.of(context).colorScheme;
     return DefaultTabController(
       length: 3,
       child: Column(
         children: [
-          _buildTopStrips(),
+          _buildTopStrips(isNarrow: isNarrow),
           Material(
             color: colorScheme.surfaceContainerLow,
             child: const TabBar(
@@ -600,7 +707,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           Expanded(
             child: TabBarView(
               children: [
-                _buildCanvasArea(preset),
+                _buildCanvasArea(preset, isNarrow: isNarrow),
                 ResultsPanel(
                   analysis: _analysis,
                   selectedPartId: _selectedPartId,
@@ -641,68 +748,159 @@ class _SelectedPartBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final valueText = formatPartValue(part.type, part.value);
+    final labelText = partTypeShortLabel(part.type);
+    final specText = valueText.isEmpty ? part.id : '${part.id} · $valueText';
+
+    final iconButtonStyle = IconButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
+
+    final editButton = part.type != PartType.gnd
+        ? FilledButton.tonalIcon(
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('ویرایش'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              tapTargetSize: MaterialTapTargetSize.padded,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+            ),
+          )
+        : null;
+
+    final swapButton = onSwap != null
+        ? IconButton(
+            tooltip: 'جابه‌جایی پین‌ها (+ / −)',
+            icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+            onPressed: onSwap,
+            style: iconButtonStyle,
+          )
+        : null;
+
+    final deleteButton = IconButton(
+      tooltip: 'حذف المان',
+      icon: Icon(
+        Icons.delete_outline,
+        size: 20,
+        color: colorScheme.error,
+      ),
+      onPressed: onDelete,
+      style: iconButtonStyle,
+    );
+
+    final closeButton = IconButton(
+      tooltip: 'بستن',
+      icon: const Icon(Icons.close, size: 20),
+      onPressed: onDismiss,
+      style: iconButtonStyle,
+    );
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: colorScheme.primaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: colorScheme.primary.withValues(alpha: 0.4),
         ),
       ),
-      child: Row(
-        children: [
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Text(
-              valueText.isEmpty ? part.id : '${part.id} ($valueText)',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontFamily: 'monospace',
-                color: colorScheme.primary,
-                fontSize: 13,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 520;
+          if (!isCompact) {
+            return Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+              child: Row(
+                children: [
+                  Text(
+                    labelText,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      specText,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontFamily: 'monospace',
+                        color: colorScheme.primary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (editButton != null) ...[
+                    editButton,
+                    const SizedBox(width: 4),
+                  ],
+                  ?swapButton,
+                  deleteButton,
+                  closeButton,
+                ],
               ),
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 2,
+                        children: [
+                          Text(
+                            labelText,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              specText,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontFamily: 'monospace',
+                                color: colorScheme.primary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    closeButton,
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Wrap(
+                  alignment: WrapAlignment.start,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    ?editButton,
+                    ?swapButton,
+                    deleteButton,
+                  ],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              partTypeShortLabel(part.type),
-              style: const TextStyle(fontSize: 12),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (part.type != PartType.gnd)
-            TextButton.icon(
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('ویرایش'),
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-            ),
-          if (onSwap != null)
-            IconButton(
-              tooltip: 'جابه‌جایی پین‌ها (+ / −)',
-              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-              onPressed: onSwap,
-              visualDensity: VisualDensity.compact,
-            ),
-          IconButton(
-            tooltip: 'حذف المان',
-            icon: Icon(
-              Icons.delete_outline,
-              size: 18,
-              color: colorScheme.error,
-            ),
-            onPressed: onDelete,
-            visualDensity: VisualDensity.compact,
-          ),
-          IconButton(
-            tooltip: 'بستن',
-            icon: const Icon(Icons.close, size: 17),
-            onPressed: onDismiss,
-            visualDensity: VisualDensity.compact,
-          ),
-        ],
+          );
+        },
       ),
     );
   }
