@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/sample_circuits.dart';
 import '../state/circuit_analysis.dart';
+import '../state/circuit_library_store.dart';
 import '../state/schematic_editor.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/typography.dart';
+import '../widgets/circuit_library_sheet.dart';
 import '../widgets/editor_toolbar.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/explanation_panel.dart';
@@ -17,17 +19,24 @@ import '../widgets/schematic_canvas.dart';
 import '../widgets/what_if_sheet.dart';
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key});
+  const WorkspaceScreen({super.key, this.libraryStore});
+
+  final CircuitLibraryStore? libraryStore;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  late final CircuitLibraryStore _libraryStore;
   late int _selectedPresetIndex;
   late Schematic _schematic;
+  late Schematic _savedSnapshot;
   late CircuitAnalysisResult _analysis;
   final List<Schematic> _undoStack = [];
+
+  String? _activeCircuitId;
+  String? _activeCircuitName;
 
   bool _editMode = false;
   EditorTool _activeTool = EditorTool.select;
@@ -41,11 +50,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Set<String> _highlightedPartIds = const {};
   Set<String> _highlightedNodes = const {};
 
+  bool get _hasUnsavedChanges => _schematic != _savedSnapshot;
+
   @override
   void initState() {
     super.initState();
+    _libraryStore = widget.libraryStore ?? CircuitLibraryStore();
     _selectedPresetIndex = 0;
     _schematic = sampleCircuits[0].schematic;
+    _savedSnapshot = _schematic;
     _analysis = CircuitAnalysisResult.analyze(_schematic);
   }
 
@@ -92,11 +105,90 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _undoStack.clear();
       _selectedPresetIndex = index;
       _hasCustomEdits = false;
+      _activeCircuitId = null;
+      _activeCircuitName = null;
       _schematic = preset.schematic;
+      _savedSnapshot = preset.schematic;
       _canvasFitVersion++;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
     });
+  }
+
+  Future<void> _quickSave() async {
+    try {
+      final SavedCircuitEntry saved;
+      if (_activeCircuitId != null && _activeCircuitName != null) {
+        saved = await _libraryStore.save(
+          id: _activeCircuitId,
+          name: _activeCircuitName!,
+          schematic: _schematic,
+        );
+      } else {
+        final name = await showCircuitNameDialog(
+          context,
+          title: 'ذخیره با نام جدید',
+          confirmLabel: 'ذخیره',
+        );
+        if (!mounted || name == null) return;
+        saved = await _libraryStore.save(
+          name: name,
+          schematic: _schematic,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _activeCircuitId = saved.id;
+        _activeCircuitName = saved.name;
+        _savedSnapshot = _schematic;
+      });
+      _showSnack('مدار «${saved.name}» ذخیره شد.');
+    } catch (e) {
+      _showSnack('ذخیره مدار انجام نشد: $e', isError: true);
+    }
+  }
+
+  Future<void> _openLibrary() async {
+    final loaded = await showCircuitLibrarySheet(
+      context,
+      store: _libraryStore,
+      currentSchematic: _schematic,
+      activeCircuitId: _activeCircuitId,
+      activeCircuitName: _activeCircuitName,
+      hasUnsavedChanges: _hasUnsavedChanges,
+      onSaved: (entry) {
+        if (!mounted) return;
+        setState(() {
+          _activeCircuitId = entry.id;
+          _activeCircuitName = entry.name;
+          _savedSnapshot = _schematic;
+        });
+      },
+      onRenamed: (entry) {
+        if (!mounted || _activeCircuitId != entry.id) return;
+        setState(() => _activeCircuitName = entry.name);
+      },
+      onDeleted: (deletedId) {
+        if (!mounted || _activeCircuitId != deletedId) return;
+        setState(() {
+          _activeCircuitId = null;
+          _activeCircuitName = null;
+        });
+      },
+    );
+    if (!mounted || loaded == null) return;
+    setState(() {
+      _undoStack.clear();
+      _schematic = loaded.schematic;
+      _savedSnapshot = loaded.schematic;
+      _activeCircuitId = loaded.entry.id;
+      _activeCircuitName = loaded.entry.name;
+      _hasCustomEdits = true;
+      _canvasFitVersion++;
+      _analysis = CircuitAnalysisResult.analyze(_schematic);
+      _clearHighlights();
+    });
+    _showSnack('مدار «${loaded.entry.name}» باز شد.');
   }
 
   void _clearCircuit() {
@@ -456,7 +548,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                   onSelected: (value) {
-                    if (value == 'toggle_badges') {
+                    if (value == 'save') {
+                      _quickSave();
+                    } else if (value == 'library') {
+                      _openLibrary();
+                    } else if (value == 'toggle_badges') {
                       setState(() => _showNodeBadges = !_showNodeBadges);
                     } else if (value == 'toggle_arrows') {
                       setState(
@@ -469,6 +565,44 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     }
                   },
                   itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'save',
+                      child: Row(
+                        children: [
+                          Icon(
+                            _hasUnsavedChanges && _activeCircuitId != null
+                                ? Icons.save_as_rounded
+                                : Icons.save_rounded,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              _hasUnsavedChanges && _activeCircuitId != null
+                                  ? 'ذخیره (تغییرات ذخیره‌نشده)'
+                                  : 'ذخیره',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'library',
+                      child: Row(
+                        children: [
+                          Icon(Icons.folder_open_rounded, size: 20),
+                          SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              'مدارهای ذخیره‌شده',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
                     PopupMenuItem<String>(
                       value: 'what_if',
                       enabled: _canOpenWhatIf,
@@ -569,6 +703,42 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                         ),
                 ),
                 const SizedBox(width: 6),
+                IconButton(
+                  tooltip: _activeCircuitName != null
+                      ? (_hasUnsavedChanges
+                          ? 'ذخیره تغییرات «$_activeCircuitName»'
+                          : 'ذخیره «$_activeCircuitName»')
+                      : 'ذخیره',
+                  icon: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.save_rounded),
+                      if (_hasUnsavedChanges && _activeCircuitId != null)
+                        Positioned(
+                          top: -1,
+                          right: -1,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFD97706),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colorScheme.surface,
+                                width: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  onPressed: _quickSave,
+                ),
+                IconButton(
+                  tooltip: 'مدارهای ذخیره‌شده',
+                  icon: const Icon(Icons.folder_open_rounded),
+                  onPressed: _openLibrary,
+                ),
                 IconButton(
                   tooltip: _canOpenWhatIf
                       ? 'مقایسه (قبل و بعد) — چه می‌شود اگر؟'
@@ -744,6 +914,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _PresetInfoBar(
               preset: preset,
               isCustom: _hasCustomEdits,
+              savedCircuitName: _activeCircuitName,
+              hasUnsavedChanges: _hasUnsavedChanges,
             ),
         ],
       ),
@@ -1083,14 +1255,19 @@ class _PresetInfoBar extends StatelessWidget {
   const _PresetInfoBar({
     required this.preset,
     required this.isCustom,
+    this.savedCircuitName,
+    this.hasUnsavedChanges = false,
   });
 
   final CircuitPreset preset;
   final bool isCustom;
+  final String? savedCircuitName;
+  final bool hasUnsavedChanges;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final hasSaved = savedCircuitName != null;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -1105,35 +1282,82 @@ class _PresetInfoBar extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: isCustom
-                  ? colorScheme.tertiaryContainer
-                  : colorScheme.primaryContainer,
+              color: hasSaved
+                  ? colorScheme.secondaryContainer
+                  : isCustom
+                      ? colorScheme.tertiaryContainer
+                      : colorScheme.primaryContainer,
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
-              isCustom ? 'مدار سفارشی' : preset.category,
+              hasSaved
+                  ? 'ذخیره‌شده'
+                  : isCustom
+                      ? 'مدار سفارشی'
+                      : preset.category,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: isCustom
-                    ? colorScheme.onTertiaryContainer
-                    : colorScheme.onPrimaryContainer,
+                color: hasSaved
+                    ? colorScheme.onSecondaryContainer
+                    : isCustom
+                        ? colorScheme.onTertiaryContainer
+                        : colorScheme.onPrimaryContainer,
               ),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              isCustom
-                  ? 'هر تغییر بلافاصله به‌صورت زنده حل و بازتحلیل می‌شود. برای ذخیره از JSON استفاده کنید.'
-                  : preset.description,
-              style: TextStyle(
-                fontSize: 12,
-                color: colorScheme.onSurfaceVariant,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: hasSaved
+                ? Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        savedCircuitName!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      if (hasUnsavedChanges)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: const Text(
+                            'تغییرات ذخیره‌نشده',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                    ],
+                  )
+                : Text(
+                    isCustom
+                        ? 'هر تغییر بلافاصله به‌صورت زنده حل و بازتحلیل می‌شود. برای ذخیره از JSON استفاده کنید.'
+                        : preset.description,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
           ),
         ],
       ),
