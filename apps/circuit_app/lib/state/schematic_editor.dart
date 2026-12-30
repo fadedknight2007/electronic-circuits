@@ -318,6 +318,54 @@ class SchematicEditor {
     );
   }
 
+  static Schematic addQuery(Schematic schematic, SchematicQuery query) {
+    return Schematic(
+      version: 2,
+      parts: schematic.parts,
+      wires: schematic.wires,
+      queries: [...schematic.queries, query],
+    );
+  }
+
+  static Schematic updateQueryAt(
+    Schematic schematic,
+    int index,
+    SchematicQuery query,
+  ) {
+    if (index < 0 || index >= schematic.queries.length) return schematic;
+    final next = List<SchematicQuery>.from(schematic.queries);
+    next[index] = query;
+    return Schematic(
+      version: 2,
+      parts: schematic.parts,
+      wires: schematic.wires,
+      queries: next,
+    );
+  }
+
+  static Schematic removeQueryAt(Schematic schematic, int index) {
+    if (index < 0 || index >= schematic.queries.length) return schematic;
+    final next = List<SchematicQuery>.from(schematic.queries)..removeAt(index);
+    return Schematic(
+      version: 2,
+      parts: schematic.parts,
+      wires: schematic.wires,
+      queries: next,
+    );
+  }
+
+  static Schematic replaceQueries(
+    Schematic schematic,
+    List<SchematicQuery> queries,
+  ) {
+    return Schematic(
+      version: 2,
+      parts: schematic.parts,
+      wires: schematic.wires,
+      queries: queries,
+    );
+  }
+
   static String toPrettyJson(Schematic schematic) {
     const encoder = JsonEncoder.withIndent('  ');
     return encoder.convert(schematic.toJson());

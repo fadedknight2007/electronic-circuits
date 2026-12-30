@@ -62,6 +62,7 @@ class SchematicCanvas extends StatefulWidget {
     this.activeTool = EditorTool.select,
     this.editMode = false,
     this.showNodeBadges = true,
+    this.showReferenceArrows = true,
     this.fitKey,
     this.onPartSelected,
     this.onNodeSelected,
@@ -81,6 +82,7 @@ class SchematicCanvas extends StatefulWidget {
   final EditorTool activeTool;
   final bool editMode;
   final bool showNodeBadges;
+  final bool showReferenceArrows;
   /// When this value changes (e.g. preset switch or JSON import), the viewport
   /// automatically re-fits the schematic to the available space.
   final Object? fitKey;
@@ -302,6 +304,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       nodeOfPoint: widget.nodeOfPoint,
       solution: widget.solution,
       showNodeBadges: widget.showNodeBadges,
+      showReferenceArrows: widget.showReferenceArrows,
     );
     _latestContentBounds = contentBounds;
 
@@ -319,6 +322,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       draftWirePoints: draftWirePoints,
       draftPinStart: _draftStart,
       showNodeBadges: widget.showNodeBadges,
+      showReferenceArrows: widget.showReferenceArrows,
       editMode: widget.editMode,
     );
 

@@ -2,6 +2,7 @@ import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../utils/equation_formatter.dart';
+import '../utils/typography.dart';
 
 sealed class PartInspectorAction {
   const PartInspectorAction();
@@ -201,7 +202,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                   textDirection: TextDirection.ltr,
                   child: Text(
                     pinsSummary,
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    style: engineeringTextStyle(fontSize: 12),
                   ),
                 ),
                 if (part.type != PartType.gnd) ...[
@@ -282,7 +283,10 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                               for (final ref in pinOptions)
                                 DropdownMenuItem(
                                   value: ref,
-                                  child: Text(formatPinRef(ref)),
+                                  child: Text(
+                                    formatPinRef(ref),
+                                    style: engineeringTextStyle(fontSize: 12.5),
+                                  ),
                                 ),
                             ],
                             onChanged: (val) =>
@@ -304,7 +308,10 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                               for (final ref in pinOptions)
                                 DropdownMenuItem(
                                   value: ref,
-                                  child: Text(formatPinRef(ref)),
+                                  child: Text(
+                                    formatPinRef(ref),
+                                    style: engineeringTextStyle(fontSize: 12.5),
+                                  ),
                                 ),
                             ],
                             onChanged: (val) =>
@@ -327,7 +334,16 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                     ),
                     items: [
                       for (final id in currentRefOptions)
-                        DropdownMenuItem(value: id, child: Text(id)),
+                        DropdownMenuItem(
+                          value: id,
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              id,
+                              style: engineeringTextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ),
                     ],
                     onChanged: (val) =>
                         setState(() => _selectedCurrentRef = val),

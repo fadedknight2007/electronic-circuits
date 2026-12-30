@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/circuit_analysis.dart';
 import '../utils/equation_formatter.dart';
+import '../utils/typography.dart';
 import 'error_banner.dart';
 
 class ExplanationPanel extends StatelessWidget {
@@ -30,11 +31,46 @@ class ExplanationPanel extends StatelessWidget {
       );
     }
 
-    final steps = analysis.explanation!.steps;
+    return ExplanationStepsList(
+      steps: analysis.explanation!.steps,
+      groundNode: analysis.netlist?.ground ?? '0',
+      activeStepIndex: activeStepIndex,
+      onStepSelected: onStepSelected,
+    );
+  }
+}
+
+/// Reusable list of educational [ExplainStep] cards used both in the main
+/// [ExplanationPanel] and inside Thevenin/Norton auxiliary circuit modals.
+class ExplanationStepsList extends StatelessWidget {
+  const ExplanationStepsList({
+    super.key,
+    required this.steps,
+    this.groundNode = '0',
+    this.activeStepIndex,
+    this.onStepSelected,
+    this.shrinkWrap = false,
+    this.physics,
+    this.padding = const EdgeInsets.all(14),
+  });
+
+  final List<ExplainStep> steps;
+  final String groundNode;
+  final int? activeStepIndex;
+  final void Function(int? index, ExplainStep? step)? onStepSelected;
+  final bool shrinkWrap;
+  final ScrollPhysics? physics;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final showHighlightAction = onStepSelected != null;
 
     return ListView.separated(
-      padding: const EdgeInsets.all(14),
+      padding: padding,
+      shrinkWrap: shrinkWrap,
+      physics: physics,
       itemCount: steps.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
@@ -65,13 +101,15 @@ class ExplanationPanel extends StatelessWidget {
             childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             shape: const Border(),
             collapsedShape: const Border(),
-            onExpansionChanged: (expanded) {
-              if (expanded) {
-                onStepSelected?.call(index, step);
-              } else if (isActive) {
-                onStepSelected?.call(null, null);
-              }
-            },
+            onExpansionChanged: showHighlightAction
+                ? (expanded) {
+                    if (expanded) {
+                      onStepSelected!(index, step);
+                    } else if (isActive) {
+                      onStepSelected!(null, null);
+                    }
+                  }
+                : null,
             leading: CircleAvatar(
               radius: 14,
               backgroundColor:
@@ -81,7 +119,10 @@ class ExplanationPanel extends StatelessWidget {
                   : colorScheme.onSecondaryContainer,
               child: Text(
                 '${index + 1}',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                style: engineeringTextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             title: Text(
@@ -105,7 +146,9 @@ class ExplanationPanel extends StatelessWidget {
                     children: [
                       for (final node in step.nodes)
                         _TagChip(
-                          label: node == '0' ? 'GND (0)' : 'N$node',
+                          label: node == groundNode
+                              ? 'GND ($node)'
+                              : 'N$node',
                           color: colorScheme.primary,
                         ),
                       for (final el in step.elements)
@@ -146,15 +189,15 @@ class ExplanationPanel extends StatelessWidget {
                           color: colorScheme.surface,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                            color: colorScheme.outlineVariant
+                                .withValues(alpha: 0.7),
                           ),
                         ),
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: SelectableText(
                             formatEquation(eq),
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
+                            style: engineeringTextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               height: 1.4,
@@ -164,26 +207,28 @@ class ExplanationPanel extends StatelessWidget {
                       ),
                   ],
                 ),
-              const SizedBox(height: 4),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton.icon(
-                  onPressed: () => onStepSelected?.call(
-                    isActive ? null : index,
-                    isActive ? null : step,
-                  ),
-                  icon: Icon(
-                    isActive
-                        ? Icons.visibility_off_outlined
-                        : Icons.highlight_alt_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    isActive ? 'لغو هایلایت روی طرحواره' : 'نمایش روی طرحواره',
-                    style: const TextStyle(fontSize: 12),
+              if (showHighlightAction) ...[
+                const SizedBox(height: 4),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: () => onStepSelected!(
+                      isActive ? null : index,
+                      isActive ? null : step,
+                    ),
+                    icon: Icon(
+                      isActive
+                          ? Icons.visibility_off_outlined
+                          : Icons.highlight_alt_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      isActive ? 'لغو هایلایت روی طرحواره' : 'نمایش روی طرحواره',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         );
@@ -210,11 +255,10 @@ class _TagChip extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: TextStyle(
+          style: engineeringTextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
             color: color,
-            fontFamily: 'monospace',
           ),
         ),
       ),

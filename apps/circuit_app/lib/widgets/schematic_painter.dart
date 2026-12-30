@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../utils/equation_formatter.dart';
 import '../utils/grid_geometry.dart';
+import '../utils/typography.dart';
 
 class SchematicPainter extends CustomPainter {
   SchematicPainter({
@@ -21,6 +22,7 @@ class SchematicPainter extends CustomPainter {
     this.draftWirePoints = const [],
     this.draftPinStart,
     this.showNodeBadges = true,
+    this.showReferenceArrows = true,
     this.showGrid = true,
     this.editMode = false,
   });
@@ -38,6 +40,7 @@ class SchematicPainter extends CustomPainter {
   final List<GridPoint> draftWirePoints;
   final GridPoint? draftPinStart;
   final bool showNodeBadges;
+  final bool showReferenceArrows;
   final bool showGrid;
   final bool editMode;
 
@@ -49,6 +52,7 @@ class SchematicPainter extends CustomPainter {
     Map<GridPoint, String>? nodeOfPoint,
     Solution? solution,
     bool showNodeBadges = true,
+    bool showReferenceArrows = true,
   }) {
     if (schematic.parts.isEmpty && schematic.wires.isEmpty) {
       return Offset.zero & geometry.canvasSize;
@@ -86,8 +90,9 @@ class SchematicPainter extends CustomPainter {
       final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
 
       // Include pins and rotated symbol body halo.
-      includeRect(Rect.fromCenter(center: a, width: 12, height: 12));
-      includeRect(Rect.fromCenter(center: b, width: 12, height: 12));
+      final pinPad = showReferenceArrows ? 28.0 : 12.0;
+      includeRect(Rect.fromCenter(center: a, width: pinPad, height: pinPad));
+      includeRect(Rect.fromCenter(center: b, width: pinPad, height: pinPad));
       includeRect(Rect.fromCenter(center: mid, width: 48, height: 48));
 
       final valueText = _formatLabelValueText(part);
@@ -357,6 +362,12 @@ class SchematicPainter extends CustomPainter {
                 : colorScheme.surface;
 
     final halfBody = math.min(24.0, dist * 0.36);
+    final halfSymbol = switch (part.type) {
+      PartType.r => halfBody,
+      PartType.v || PartType.i => 20.0,
+      PartType.vcvs || PartType.ccvs || PartType.vccs || PartType.cccs => 22.0,
+      PartType.gnd => 0.0,
+    };
 
     canvas.save();
     canvas.translate(mid.dx, mid.dy);
@@ -384,13 +395,6 @@ class SchematicPainter extends CustomPainter {
     switch (part.type) {
       case PartType.r:
         _drawResistorBody(canvas, halfBody, bodyPaint);
-        _drawResistorReferenceArrow(
-          canvas,
-          halfBody: halfBody,
-          halfDist: dist / 2,
-          accent: accent,
-          emphasize: isSelected || isHighlighted,
-        );
       case PartType.v:
         _drawCircleSource(
           canvas,
@@ -433,6 +437,16 @@ class SchematicPainter extends CustomPainter {
         break;
     }
 
+    if (showReferenceArrows) {
+      _drawReferenceArrow(
+        canvas,
+        halfSymbol: halfSymbol,
+        halfDist: dist / 2,
+        accent: accent,
+        emphasize: isSelected || isHighlighted,
+      );
+    }
+
     canvas.restore();
 
     // Terminal pin dots in edit mode or when selected.
@@ -442,9 +456,9 @@ class SchematicPainter extends CustomPainter {
       canvas.drawCircle(b, 3.5, pinPaint);
     }
 
-    // Show crisp passive polarity (+ / -) marks when a resistor is selected
-    // or being edited so swapping pins gives immediate visual feedback.
-    if (part.type == PartType.r && (isSelected || isHighlighted)) {
+    // Show passive voltage polarity (+ at pin a, − at pin b) on every
+    // two-terminal element when reference arrows are enabled.
+    if (showReferenceArrows) {
       _drawPinPolarityBadges(canvas, a, b, accent);
     }
 
@@ -466,31 +480,39 @@ class SchematicPainter extends CustomPainter {
     canvas.drawPath(path, paint);
   }
 
-  void _drawResistorReferenceArrow(
+  void _drawReferenceArrow(
     Canvas canvas, {
-    required double halfBody,
+    required double halfSymbol,
     required double halfDist,
     required Color accent,
     required bool emphasize,
   }) {
-    final leadLen = halfDist - halfBody;
-    if (leadLen < 12) return;
-    final tipX = halfBody + leadLen * 0.56;
+    final leadLen = halfDist - halfSymbol;
     final chevronPaint = Paint()
-      ..color = accent.withValues(alpha: emphasize ? 0.9 : 0.48)
-      ..strokeWidth = emphasize ? 1.8 : 1.35
+      ..color = accent.withValues(alpha: emphasize ? 0.95 : 0.72)
+      ..strokeWidth = emphasize ? 2.0 : 1.55
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    const wingX = 4.2;
-    const wingY = 3.4;
+    const wingX = 4.5;
+    const wingY = 3.6;
+
+    // Place chevron along the outgoing lead (toward pin b) when there is room,
+    // or neatly beside the body for very short 1-unit parts.
+    final Offset tip;
+    if (leadLen >= 10) {
+      tip = Offset(halfSymbol + leadLen * 0.58, 0);
+    } else {
+      tip = Offset(math.min(halfDist - 2, 10), -13);
+      canvas.drawLine(tip - const Offset(10, 0), tip, chevronPaint);
+    }
     canvas.drawLine(
-      Offset(tipX - wingX, -wingY),
-      Offset(tipX, 0),
+      tip + const Offset(-wingX, -wingY),
+      tip,
       chevronPaint,
     );
     canvas.drawLine(
-      Offset(tipX - wingX, wingY),
-      Offset(tipX, 0),
+      tip + const Offset(-wingX, wingY),
+      tip,
       chevronPaint,
     );
   }
@@ -501,15 +523,22 @@ class SchematicPainter extends CustomPainter {
     Offset b,
     Color accent,
   ) {
-    final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
-    final offset = isHorizontal ? const Offset(0, -11) : const Offset(-11, 0);
+    final diff = b - a;
+    final dist = diff.distance;
+    if (dist < 1e-3) return;
+    final u = diff / dist;
+    final isHorizontal = diff.dy.abs() < diff.dx.abs();
+    // Place horizontal marks below the pins to avoid node badges above them;
+    // place vertical marks to the left to avoid ID/value labels on the right.
+    final side = isHorizontal ? const Offset(0, 11) : const Offset(-11, 0);
+    final inset = math.min(8.0, dist * 0.14);
     final signPaint = Paint()
-      ..color = accent
-      ..strokeWidth = 1.6
+      ..color = accent.withValues(alpha: 0.9)
+      ..strokeWidth = 1.65
       ..strokeCap = StrokeCap.round;
     const s = 3.4;
-    final pa = a + offset;
-    final pb = b + offset;
+    final pa = a + u * inset + side;
+    final pb = b - u * inset + side;
     // + at pin a
     canvas.drawLine(pa + const Offset(-s, 0), pa + const Offset(s, 0), signPaint);
     canvas.drawLine(pa + const Offset(0, -s), pa + const Offset(0, s), signPaint);
@@ -637,7 +666,7 @@ class SchematicPainter extends CustomPainter {
     final idPainter = TextPainter(
       text: TextSpan(
         text: part.id,
-        style: TextStyle(
+        style: engineeringTextStyle(
           color: accent,
           fontSize: 12,
           fontWeight: FontWeight.w700,
@@ -649,7 +678,7 @@ class SchematicPainter extends CustomPainter {
     final valPainter = TextPainter(
       text: TextSpan(
         text: valueText,
-        style: TextStyle(
+        style: engineeringTextStyle(
           color: colorScheme.onSurfaceVariant,
           fontSize: 11,
           fontWeight: FontWeight.w500,
@@ -706,7 +735,7 @@ class SchematicPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: TextStyle(
+          style: engineeringTextStyle(
             color: fgColor,
             fontSize: 10.5,
             fontWeight: FontWeight.w700,
@@ -799,6 +828,7 @@ class SchematicPainter extends CustomPainter {
         oldDelegate.draftWirePoints != draftWirePoints ||
         oldDelegate.draftPinStart != draftPinStart ||
         oldDelegate.showNodeBadges != showNodeBadges ||
+        oldDelegate.showReferenceArrows != showReferenceArrows ||
         oldDelegate.editMode != editMode;
   }
 }

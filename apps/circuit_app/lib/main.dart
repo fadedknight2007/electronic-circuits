@@ -1,8 +1,23 @@
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/workspace_screen.dart';
+import 'utils/typography.dart';
+
+/// Registers Vazirmatn's bundled SIL OFL 1.1 license with Flutter's
+/// [LicenseRegistry]. Safe to call once at startup.
+void registerVazirmatnLicense() {
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString('assets/fonts/OFL.txt');
+    yield LicenseEntryWithLineBreaks(const ['vazirmatn'], license);
+  });
+}
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  registerVazirmatnLicense();
   runApp(const CircuitApp());
 }
 
@@ -21,6 +36,7 @@ class CircuitApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        fontFamily: kPersianFontFamily,
         colorScheme: colorScheme,
         scaffoldBackgroundColor: const Color(0xFFF6F8FB),
         appBarTheme: AppBarTheme(

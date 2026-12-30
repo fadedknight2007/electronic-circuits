@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/schematic_editor.dart';
+import '../utils/typography.dart';
 
 Future<Schematic?> showJsonIoDialog(
   BuildContext context, {
@@ -100,8 +101,7 @@ class _JsonIoDialogState extends State<_JsonIoDialog> {
                     maxLines: null,
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
+                    style: engineeringTextStyle(
                       fontSize: 12,
                     ),
                     decoration: const InputDecoration(
