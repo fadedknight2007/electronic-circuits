@@ -1,5 +1,7 @@
 import '../model/netlist.dart';
+import '../model/query.dart';
 import '../model/schematic.dart';
+import '../solver/validation.dart';
 import 'connectivity.dart';
 
 class ConversionResult {
@@ -14,8 +16,19 @@ class ConversionResult {
 
 /// Converts a [schematic] into a [Netlist] using Union-Find connectivity over
 /// part pins and orthogonal wire segments.
+///
+/// Resolves all pin references in voltage controls and queries to node names.
+/// Throws [MissingValue] listing every non-GND part whose value is `null`.
 ConversionResult toNetlist(Schematic schematic) {
   const groundName = '0';
+
+  final missingIds = <String>[
+    for (final part in schematic.parts)
+      if (part.type != PartType.gnd && part.value == null) part.id,
+  ];
+  if (missingIds.isNotEmpty) {
+    throw MissingValue(missingIds);
+  }
 
   final connectivity = SchematicConnectivity.fromPinsAndWires(
     partPins: schematic.parts.map((p) => p.pins).toList(),
@@ -68,12 +81,6 @@ ConversionResult toNetlist(Schematic schematic) {
     if (part.type == PartType.gnd) {
       continue;
     }
-    final value = part.value;
-    if (value == null) {
-      throw FormatException(
-        'Missing required field "value" for part "${part.id}".',
-      );
-    }
     final nodes = part.pins.map((pin) => nodeOfPoint[pin]!).toList();
     Control? control;
     final rawControl = part.control;
@@ -93,17 +100,40 @@ ConversionResult toNetlist(Schematic schematic) {
         id: part.id,
         type: part.type.toElementType(),
         nodes: nodes,
-        value: value,
+        value: part.value!,
         control: control,
       ),
     );
   }
+
+  // Resolve pin references in queries to node names.
+  final queries = <NetlistQuery>[
+    for (final query in schematic.queries)
+      switch (query) {
+        SchematicVoltageQuery(:final between) => NetlistVoltageQuery([
+            resolvePinRef(between[0]),
+            resolvePinRef(between[1]),
+          ]),
+        SchematicCurrentQuery(:final element) => NetlistCurrentQuery(element),
+        SchematicPowerQuery(:final element) => NetlistPowerQuery(element),
+        SchematicTheveninQuery(:final port, :final exclude) =>
+          NetlistTheveninQuery(
+            [resolvePinRef(port[0]), resolvePinRef(port[1])],
+            exclude: exclude,
+          ),
+        SchematicNortonQuery(:final port, :final exclude) => NetlistNortonQuery(
+            [resolvePinRef(port[0]), resolvePinRef(port[1])],
+            exclude: exclude,
+          ),
+      },
+  ];
 
   return ConversionResult(
     netlist: Netlist(
       version: schematic.version,
       ground: groundName,
       elements: elements,
+      queries: queries,
     ),
     nodeOfPoint: nodeOfPoint,
   );

@@ -45,6 +45,14 @@ final class SingularCircuit extends CircuitError {
         );
 }
 
+final class MissingValue extends CircuitError {
+  MissingValue(List<String> partIds)
+      : super(
+          'Missing value for part(s): ${partIds.join(', ')}.',
+          partIds,
+        );
+}
+
 bool _isVoltageSource(ElementType type) =>
     type == ElementType.v ||
     type == ElementType.vcvs ||
