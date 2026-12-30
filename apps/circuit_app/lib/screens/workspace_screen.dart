@@ -17,6 +17,7 @@ import '../widgets/query_manager_sheet.dart';
 import '../widgets/results_panel.dart';
 import '../widgets/schematic_canvas.dart';
 import '../widgets/what_if_sheet.dart';
+import 'vision_review_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key, this.libraryStore});
@@ -441,6 +442,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _showSnack('مدار از JSON بارگذاری و تحلیل شد.');
   }
 
+  Future<void> _openVisionReview() async {
+    final imported = await Navigator.of(context).push<Schematic>(
+      MaterialPageRoute(
+        builder: (context) => const VisionReviewScreen(),
+      ),
+    );
+    if (!mounted || imported == null) return;
+    _applySchematic(imported, recordUndo: true, refitCanvas: true);
+    _showSnack('پیش‌نویس تشخیص تصویر به مدار اعمال شد.');
+  }
+
   bool get _canOpenWhatIf =>
       _analysis.isValid &&
       _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
@@ -560,6 +572,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       );
                     } else if (value == 'json_io') {
                       _openJsonIo();
+                    } else if (value == 'vision_review') {
+                      _openVisionReview();
                     } else if (value == 'what_if') {
                       _openWhatIf();
                     }
@@ -666,6 +680,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ),
                     ),
                     const PopupMenuItem<String>(
+                      value: 'vision_review',
+                      child: Row(
+                        children: [
+                          Icon(Icons.document_scanner_outlined, size: 20),
+                          SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              'بررسی تشخیص تصویر',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
                       value: 'json_io',
                       child: Row(
                         children: [
@@ -745,6 +774,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       : 'مقایسه غیرفعال: ${_whatIfDisabledReason ?? ''}',
                   icon: const Icon(Icons.compare_arrows_rounded),
                   onPressed: _canOpenWhatIf ? _openWhatIf : null,
+                ),
+                IconButton(
+                  tooltip: 'بررسی تشخیص تصویر',
+                  icon: const Icon(Icons.document_scanner_outlined),
+                  onPressed: _openVisionReview,
                 ),
                 IconButton(
                   tooltip: 'ورود / خروج JSON',

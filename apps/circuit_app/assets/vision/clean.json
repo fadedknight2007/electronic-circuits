@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "width": 640,
+  "height": 420,
+  "components": [
+    {
+      "kind": "voltageSource",
+      "box": { "left": 86, "top": 140, "right": 154, "bottom": 260 },
+      "pins": [
+        { "x": 120, "y": 140 },
+        { "x": 120, "y": 260 }
+      ],
+      "score": 0.96,
+      "polarityKnown": true
+    },
+    {
+      "kind": "resistor",
+      "box": { "left": 240, "top": 56, "right": 360, "bottom": 104 },
+      "pins": [
+        { "x": 240, "y": 80 },
+        { "x": 360, "y": 80 }
+      ],
+      "score": 0.94,
+      "polarityKnown": true
+    },
+    {
+      "kind": "resistor",
+      "box": { "left": 456, "top": 140, "right": 504, "bottom": 260 },
+      "pins": [
+        { "x": 480, "y": 140 },
+        { "x": 480, "y": 260 }
+      ],
+      "score": 0.93,
+      "polarityKnown": true
+    },
+    {
+      "kind": "ground",
+      "box": { "left": 276, "top": 320, "right": 324, "bottom": 368 },
+      "pins": [
+        { "x": 300, "y": 320 }
+      ],
+      "score": 0.97,
+      "polarityKnown": true
+    }
+  ],
+  "junctions": [
+    { "point": { "x": 300, "y": 320 }, "score": 0.91 }
+  ],
+  "texts": [
+    { "box": { "left": 275, "top": 24, "right": 325, "bottom": 50 } }
+  ],
+  "segments": [
+    { "p1": { "x": 120, "y": 140 }, "p2": { "x": 120, "y": 80 }, "score": 0.95 },
+    { "p1": { "x": 120, "y": 80 }, "p2": { "x": 240, "y": 80 }, "score": 0.95 },
+    { "p1": { "x": 360, "y": 80 }, "p2": { "x": 480, "y": 80 }, "score": 0.95 },
+    { "p1": { "x": 480, "y": 80 }, "p2": { "x": 480, "y": 140 }, "score": 0.95 },
+    { "p1": { "x": 120, "y": 260 }, "p2": { "x": 120, "y": 320 }, "score": 0.95 },
+    { "p1": { "x": 120, "y": 320 }, "p2": { "x": 480, "y": 320 }, "score": 0.95 },
+    { "p1": { "x": 480, "y": 320 }, "p2": { "x": 480, "y": 260 }, "score": 0.95 }
+  ]
+}
