@@ -1,8 +1,9 @@
 name: Circuit App Android CI
 
 on:
-  workflow_dispatch:
   push:
+    branches:
+      - '**'
     paths:
       - 'packages/circuit_core/**'
       - 'apps/circuit_app/**'
@@ -13,8 +14,11 @@ on:
       - 'apps/circuit_app/**'
       - '.github/workflows/android_app.yml'
 
+permissions:
+  contents: read
+
 jobs:
-  test-and-build-android:
+  analyze-and-test:
     runs-on: ubuntu-latest
 
     steps:
@@ -34,10 +38,11 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Install circuit_core dependencies and run tests
+      - name: Analyze and test circuit_core
         working-directory: packages/circuit_core
         run: |
           dart pub get
+          dart analyze
           dart test
 
       - name: Install circuit_app dependencies
@@ -51,13 +56,3 @@ jobs:
       - name: Run circuit_app tests
         working-directory: apps/circuit_app
         run: flutter test
-
-      - name: Build Android Release APK (arm64)
-        working-directory: apps/circuit_app
-        run: flutter build apk --release --target-platform android-arm64
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: circuit-app-arm64-release-apk
-          path: apps/circuit_app/build/app/outputs/flutter-apk/app-release.apk
