@@ -246,6 +246,7 @@ Future<LoadedCircuit?> showCircuitLibrarySheet(
   required ValueChanged<SavedCircuitEntry> onSaved,
   required ValueChanged<SavedCircuitEntry> onRenamed,
   required ValueChanged<String> onDeleted,
+  VoidCallback? onImportExportJson,
 }) {
   final isWide = MediaQuery.sizeOf(context).width >= 840;
   final child = _CircuitLibraryContent(
@@ -257,6 +258,7 @@ Future<LoadedCircuit?> showCircuitLibrarySheet(
     onSaved: onSaved,
     onRenamed: onRenamed,
     onDeleted: onDeleted,
+    onImportExportJson: onImportExportJson,
     isDialog: isWide,
   );
 
@@ -302,6 +304,7 @@ class _CircuitLibraryContent extends StatefulWidget {
     required this.onSaved,
     required this.onRenamed,
     required this.onDeleted,
+    this.onImportExportJson,
     required this.isDialog,
   });
 
@@ -313,6 +316,7 @@ class _CircuitLibraryContent extends StatefulWidget {
   final ValueChanged<SavedCircuitEntry> onSaved;
   final ValueChanged<SavedCircuitEntry> onRenamed;
   final ValueChanged<String> onDeleted;
+  final VoidCallback? onImportExportJson;
   final bool isDialog;
 
   @override
@@ -644,6 +648,18 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
                 icon: const Icon(Icons.save_as_outlined, size: 18),
                 label: const Text('ذخیره با نام جدید'),
               ),
+              if (widget.onImportExportJson != null)
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          final cb = widget.onImportExportJson!;
+                          Navigator.of(context).pop();
+                          cb();
+                        },
+                  icon: const Icon(Icons.data_object_rounded, size: 18),
+                  label: const Text('ورود / خروج JSON'),
+                ),
             ],
           ),
         ),

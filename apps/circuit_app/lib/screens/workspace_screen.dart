@@ -177,6 +177,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           _activeCircuitName = null;
         });
       },
+      onImportExportJson: _openJsonIo,
     );
     if (!mounted || loaded == null) return;
     setState(() {
@@ -462,6 +463,128 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  Future<void> _openVisionChooser() async {
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
+    Widget buildOptions(BuildContext sheetContext) {
+      final colorScheme = Theme.of(sheetContext).colorScheme;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            key: const Key('vision_chooser_v2a'),
+            leading: Icon(
+              Icons.fact_check_outlined,
+              color: colorScheme.primary,
+            ),
+            title: const Text(
+              'بازبینی بینایی (V2a)',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: const Text(
+              'بررسی، ویرایش و اعمال پیش‌نویس تشخیص‌شده (JSON)',
+              style: TextStyle(fontSize: 12),
+            ),
+            onTap: () => Navigator.of(sheetContext).pop('v2a'),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            key: const Key('vision_chooser_v2b'),
+            leading: Icon(
+              Icons.add_a_photo_outlined,
+              color: colorScheme.primary,
+            ),
+            title: const Text(
+              'اسکن تصویر و استخراج خطوط (V2b)',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: const Text(
+              'انتخاب عکس، برش، پیش‌نمایش باینری/مورفولوژی و استخراج خطوط سیم',
+              style: TextStyle(fontSize: 12),
+            ),
+            onTap: () => Navigator.of(sheetContext).pop('v2b'),
+          ),
+        ],
+      );
+    }
+
+    final choice = isWide
+        ? await showDialog<String>(
+            context: context,
+            builder: (dialogContext) => Directionality(
+              textDirection: TextDirection.rtl,
+              child: AlertDialog(
+                title: const Row(
+                  children: [
+                    Icon(Icons.document_scanner_outlined, size: 22),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'اسکن مدار (آزمایشی)',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 380,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: buildOptions(dialogContext),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('بستن'),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            useSafeArea: true,
+            builder: (sheetContext) => Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        'اسکن مدار (آزمایشی)',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    buildOptions(sheetContext),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+    if (!mounted || choice == null) return;
+    if (choice == 'v2a') {
+      await _openVisionReview();
+    } else if (choice == 'v2b') {
+      await _openVisionLineScan();
+    }
+  }
+
   bool get _canOpenWhatIf =>
       _analysis.isValid &&
       _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
@@ -561,6 +684,46 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     if (!_editMode) _activeTool = EditorTool.select;
                   }),
                 ),
+                IconButton(
+                  tooltip: 'ذخیره',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  icon: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.save_rounded, size: 20),
+                      if (_hasUnsavedChanges && _activeCircuitId != null)
+                        Positioned(
+                          top: -1,
+                          right: -1,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFD97706),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colorScheme.surface,
+                                width: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  onPressed: _quickSave,
+                ),
+                IconButton(
+                  tooltip: 'مدارهای ذخیره‌شده',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  icon: const Icon(Icons.folder_open_rounded, size: 20),
+                  onPressed: _openLibrary,
+                ),
                 PopupMenuButton<String>(
                   tooltip: 'گزینه‌های بیشتر',
                   icon: const Icon(Icons.more_vert_rounded),
@@ -569,58 +732,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                   onSelected: (value) {
-                    if (value == 'save') {
-                      _quickSave();
-                    } else if (value == 'library') {
-                      _openLibrary();
-                    } else if (value == 'toggle_badges') {
-                      setState(() => _showNodeBadges = !_showNodeBadges);
+                    if (value == 'vision_scan') {
+                      _openVisionChooser();
                     } else if (value == 'toggle_arrows') {
                       setState(
                         () => _showReferenceArrows = !_showReferenceArrows,
                       );
-                    } else if (value == 'json_io') {
-                      _openJsonIo();
-                    } else if (value == 'vision_review') {
-                      _openVisionReview();
-                    } else if (value == 'vision_line_scan') {
-                      _openVisionLineScan();
-                    } else if (value == 'what_if') {
-                      _openWhatIf();
+                    } else if (value == 'toggle_badges') {
+                      setState(() => _showNodeBadges = !_showNodeBadges);
                     }
                   },
                   itemBuilder: (context) => [
-                    PopupMenuItem<String>(
-                      value: 'save',
-                      child: Row(
-                        children: [
-                          Icon(
-                            _hasUnsavedChanges && _activeCircuitId != null
-                                ? Icons.save_as_rounded
-                                : Icons.save_rounded,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              _hasUnsavedChanges && _activeCircuitId != null
-                                  ? 'ذخیره (تغییرات ذخیره‌نشده)'
-                                  : 'ذخیره',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                     const PopupMenuItem<String>(
-                      value: 'library',
+                      value: 'vision_scan',
                       child: Row(
                         children: [
-                          Icon(Icons.folder_open_rounded, size: 20),
+                          Icon(Icons.document_scanner_outlined, size: 20),
                           SizedBox(width: 12),
                           Flexible(
                             child: Text(
-                              'مدارهای ذخیره‌شده',
+                              'اسکن مدار (آزمایشی)',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -628,24 +759,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ),
                     ),
                     const PopupMenuDivider(),
-                    PopupMenuItem<String>(
-                      value: 'what_if',
-                      enabled: _canOpenWhatIf,
-                      child: Row(
-                        children: [
-                          const Icon(Icons.compare_arrows_rounded, size: 20),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              _canOpenWhatIf
-                                  ? 'مقایسه (قبل و بعد)'
-                                  : 'مقایسه (قبل و بعد) — ${_whatIfDisabledReason ?? ''}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                     PopupMenuItem<String>(
                       value: 'toggle_arrows',
                       child: Row(
@@ -684,51 +797,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                               _showNodeBadges
                                   ? 'مخفی کردن ولتاژ گره‌ها'
                                   : 'نمایش ولتاژ گره‌ها',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'vision_review',
-                      child: Row(
-                        children: [
-                          Icon(Icons.document_scanner_outlined, size: 20),
-                          SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              'بررسی تشخیص تصویر',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'vision_line_scan',
-                      child: Row(
-                        children: [
-                          Icon(Icons.add_a_photo_outlined, size: 20),
-                          SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              'اسکن تصویر و استخراج خطوط',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'json_io',
-                      child: Row(
-                        children: [
-                          Icon(Icons.data_object_rounded, size: 20),
-                          SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              'ورود / خروج JSON',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -795,21 +863,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   onPressed: _openLibrary,
                 ),
                 IconButton(
-                  tooltip: _canOpenWhatIf
-                      ? 'مقایسه (قبل و بعد) — چه می‌شود اگر؟'
-                      : 'مقایسه غیرفعال: ${_whatIfDisabledReason ?? ''}',
-                  icon: const Icon(Icons.compare_arrows_rounded),
-                  onPressed: _canOpenWhatIf ? _openWhatIf : null,
-                ),
-                IconButton(
-                  tooltip: 'بررسی تشخیص تصویر',
+                  tooltip: 'اسکن مدار (آزمایشی)',
                   icon: const Icon(Icons.document_scanner_outlined),
-                  onPressed: _openVisionReview,
-                ),
-                IconButton(
-                  tooltip: 'ورود / خروج JSON',
-                  icon: const Icon(Icons.data_object_rounded),
-                  onPressed: _openJsonIo,
+                  onPressed: _openVisionChooser,
                 ),
                 IconButton(
                   tooltip: _showReferenceArrows

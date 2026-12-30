@@ -285,4 +285,194 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    '4-way preview toggle (with null-mask fallback) and collapsible live sliders work',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final picker = _FakeImagePicker(
+        nextImage: PickedVisionImage(name: 'photo.jpg', bytes: _kTinyPng),
+      );
+      final debugExtractor = _FakeDebugLineExtractor(
+        segments: [
+          DetectedSegment(
+            p1: PixelPoint(40, 80),
+            p2: PixelPoint(320, 80),
+            score: 0.95,
+          ),
+        ],
+        includeMasks: false,
+      );
+
+      await tester.pumpWidget(
+        _wrapApp(
+          VisionLineScanScreen(
+            imagePicker: picker,
+            extractor: debugExtractor,
+            isAndroidOverride: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('vision_pick_gallery_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('vision_extract_lines_button')));
+      await tester.pumpAndSettle();
+
+      // Default mode is finalLines with segments drawn.
+      expect(
+        find.byKey(const Key('vision_segment_overlay_paint')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('نسخه V2c'), findsOneWidget);
+
+      // Original mode hides segment overlay.
+      await tester.tap(find.byKey(const Key('vision_preview_mode_original')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('vision_segment_overlay_paint')),
+        findsNothing,
+      );
+
+      // Binary and morphology modes show fallback message when masks are null.
+      await tester.tap(find.byKey(const Key('vision_preview_mode_binary')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('تصویر دیباگ برای این لایه در دسترس نیست.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('vision_preview_mode_morphology')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('تصویر دیباگ برای این لایه در دسترس نیست.'),
+        findsOneWidget,
+      );
+
+      // Switch back to finalLines and enable masks on subsequent extractions.
+      debugExtractor.includeMasks = true;
+      final finalChip = find.byKey(const Key('vision_preview_mode_finalLines'));
+      await tester.ensureVisible(finalChip);
+      await tester.tap(finalChip);
+      await tester.pumpAndSettle();
+
+      // Expand live sliders panel and confirm no overflow at 360x740.
+      await tester.tap(find.byKey(const Key('vision_tuning_expansion_tile')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('حساسیت نور'), findsOneWidget);
+      expect(find.text('حداقل طول خط'), findsOneWidget);
+      expect(find.text('اتصال قطعات شکسته'), findsOneWidget);
+
+      final callsBefore = debugExtractor.debugCallCount;
+      await tester.drag(
+        find.byKey(const Key('vision_slider_threshold_c')),
+        const Offset(60, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(debugExtractor.debugCallCount, greaterThan(callsBefore));
+      expect(
+        debugExtractor.lastTuning.adaptiveThresholdC,
+        isNot(equals(VisionLineTuning.defaults.adaptiveThresholdC)),
+      );
+
+      // Now binary mask renders without fallback text.
+      await tester.tap(find.byKey(const Key('vision_preview_mode_binary')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('تصویر دیباگ برای این لایه در دسترس نیست.'),
+        findsNothing,
+      );
+
+      // Reset restores default tuning and re-extracts.
+      final callsBeforeReset = debugExtractor.debugCallCount;
+      final resetBtn = find.byKey(const Key('vision_reset_tuning_button'));
+      await tester.ensureVisible(resetBtn);
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      expect(debugExtractor.debugCallCount, greaterThan(callsBeforeReset));
+      expect(
+        debugExtractor.lastTuning.adaptiveThresholdC,
+        equals(VisionLineTuning.defaults.adaptiveThresholdC),
+      );
+      expect(
+        debugExtractor.lastTuning.minLineLengthRatio,
+        equals(VisionLineTuning.defaults.minLineLengthRatio),
+      );
+      expect(
+        debugExtractor.lastTuning.bridgeGapRatio,
+        equals(VisionLineTuning.defaults.bridgeGapRatio),
+      );
+    },
+  );
+}
+
+class _FakeDebugLineExtractor
+    implements VisionLineExtractor, DebugVisionLineExtractor {
+  _FakeDebugLineExtractor({this.segments = const [], this.includeMasks = true});
+
+  List<DetectedSegment> segments;
+  bool includeMasks;
+  int debugCallCount = 0;
+  VisionLineTuning lastTuning = VisionLineTuning.defaults;
+
+  @override
+  Future<VisionPreviewImage> preparePreview(Uint8List imageBytes) async {
+    return VisionPreviewImage(
+      previewBytes: _kTinyPng,
+      fullWidth: 800,
+      fullHeight: 600,
+      previewWidth: 800,
+      previewHeight: 600,
+      exifOrientation: 1,
+      decodeMs: 5,
+    );
+  }
+
+  @override
+  Future<VisionLineOutput> extractLines(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+  }) => extractLinesWithDebug(
+    imageBytes,
+    cropRect: cropRect,
+    quarterTurns: quarterTurns,
+    includeDebugMasks: includeMasks,
+  );
+
+  @override
+  Future<VisionLineOutput> extractLinesWithDebug(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+    bool includeDebugMasks = true,
+    VisionLineTuning tuning = VisionLineTuning.defaults,
+  }) async {
+    debugCallCount++;
+    lastTuning = tuning;
+    return VisionLineOutput(
+      width: 800,
+      height: 600,
+      workWidth: 800,
+      workHeight: 600,
+      exifOrientation: 1,
+      segments: segments,
+      overlayImageBytes: _kTinyPng,
+      binaryMaskPng: (includeDebugMasks && includeMasks) ? _kTinyPng : null,
+      morphMaskPng: (includeDebugMasks && includeMasks) ? _kTinyPng : null,
+      timings: const VisionLineTimings(
+        decodeMs: 5,
+        rotateCropMs: 2,
+        downscaleMs: 1,
+        thresholdMorphMs: 8,
+        extractSegmentsMs: 3,
+        totalMs: 19,
+      ),
+    );
+  }
 }

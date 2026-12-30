@@ -1,10 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:circuit_vision/circuit_vision.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/vision_line_extractor.dart';
 import '../utils/typography.dart';
 
-/// Displays the cropped+rotated image overlaid with extracted V2b H/V segments.
+/// Preview layer shown inside [VisionSegmentDebugOverlay].
+enum VisionPreviewMode { original, binary, morphology, finalLines }
+
+/// Displays the cropped+rotated image or intermediate debug masks overlaid
+/// with extracted V2b H/V segments.
 ///
 /// Horizontal segments are drawn in teal (`#0D9488`) and vertical segments in
 /// blue (`#2563EB`), with crisp endpoint dots for visual verification.
@@ -13,10 +19,24 @@ class VisionSegmentDebugOverlay extends StatelessWidget {
     super.key,
     required this.output,
     required this.showSegments,
+    this.previewMode = VisionPreviewMode.finalLines,
   });
 
   final VisionLineOutput output;
   final bool showSegments;
+  final VisionPreviewMode previewMode;
+
+  Uint8List? get _activeBytes {
+    switch (previewMode) {
+      case VisionPreviewMode.original:
+      case VisionPreviewMode.finalLines:
+        return output.overlayImageBytes;
+      case VisionPreviewMode.binary:
+        return output.binaryMaskPng;
+      case VisionPreviewMode.morphology:
+        return output.morphMaskPng;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +44,9 @@ class VisionSegmentDebugOverlay extends StatelessWidget {
     final aspectRatio = (output.width > 0 && output.height > 0)
         ? output.width / output.height
         : 1.0;
+    final activeBytes = _activeBytes;
+    final shouldPaintSegments =
+        previewMode == VisionPreviewMode.finalLines && showSegments;
 
     return Container(
       decoration: BoxDecoration(
@@ -35,46 +58,60 @@ class VisionSegmentDebugOverlay extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: InteractiveViewer(
-              minScale: 0.75,
-              maxScale: 6.0,
-              boundaryMargin: const EdgeInsets.all(24),
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: AspectRatio(
-                    aspectRatio: aspectRatio,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.memory(
-                          output.overlayImageBytes,
-                          fit: BoxFit.fill,
-                          errorBuilder: (_, _, _) => ColoredBox(
-                            color: colorScheme.surface,
-                            child: const Center(
-                              child: Icon(
-                                Icons.broken_image_outlined,
-                                size: 36,
+            child: activeBytes == null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'تصویر دیباگ برای این لایه در دسترس نیست.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  )
+                : InteractiveViewer(
+                    minScale: 0.75,
+                    maxScale: 6.0,
+                    boundaryMargin: const EdgeInsets.all(24),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: AspectRatio(
+                          aspectRatio: aspectRatio,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.memory(
+                                activeBytes,
+                                fit: BoxFit.fill,
+                                errorBuilder: (_, _, _) => ColoredBox(
+                                  color: colorScheme.surface,
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.broken_image_outlined,
+                                      size: 36,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (shouldPaintSegments)
+                                CustomPaint(
+                                  key: const Key('vision_segment_overlay_paint'),
+                                  painter: _SegmentOverlayPainter(
+                                    imageWidth: output.width.toDouble(),
+                                    imageHeight: output.height.toDouble(),
+                                    segments: output.segments,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        if (showSegments)
-                          CustomPaint(
-                            key: const Key('vision_segment_overlay_paint'),
-                            painter: _SegmentOverlayPainter(
-                              imageWidth: output.width.toDouble(),
-                              imageHeight: output.height.toDouble(),
-                              segments: output.segments,
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
           PositionedDirectional(
             bottom: 8,

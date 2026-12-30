@@ -31,6 +31,7 @@ abstract class VisionNativeEngine {
     NormalizedCropRect cropRect = NormalizedCropRect.full,
     int quarterTurns = 0,
     LineExtractionConfig config = const LineExtractionConfig(),
+    bool includeDebugMasks = false,
   });
 }
 
@@ -64,12 +65,19 @@ class DartCvVisionEngine implements VisionNativeEngine {
     NormalizedCropRect cropRect = NormalizedCropRect.full,
     int quarterTurns = 0,
     LineExtractionConfig config = const LineExtractionConfig(),
+    bool includeDebugMasks = false,
   }) async {
     final copy = Uint8List.fromList(imageBytes);
     final clampedCrop = cropRect.clamp();
     final normalizedTurns = ((quarterTurns % 4) + 4) % 4;
     final result = await Isolate.run(
-      () => _extractLinesSync(copy, clampedCrop, normalizedTurns, config),
+      () => _extractLinesSync(
+        copy,
+        clampedCrop,
+        normalizedTurns,
+        config,
+        includeDebugMasks: includeDebugMasks,
+      ),
     );
     timingLogger?.call(
       '[V2b extract] cropped=${result.width}x${result.height}, '
@@ -95,11 +103,13 @@ LineExtractionResult extractLinesSyncForTest(
   NormalizedCropRect cropRect = NormalizedCropRect.full,
   int quarterTurns = 0,
   LineExtractionConfig config = const LineExtractionConfig(),
+  bool includeDebugMasks = false,
 }) => _extractLinesSync(
   imageBytes,
   cropRect.clamp(),
   ((quarterTurns % 4) + 4) % 4,
   config,
+  includeDebugMasks: includeDebugMasks,
 );
 
 ImagePreviewResult _preparePreviewSync(
@@ -160,8 +170,9 @@ LineExtractionResult _extractLinesSync(
   Uint8List imageBytes,
   NormalizedCropRect cropRect,
   int quarterTurns,
-  LineExtractionConfig config,
-) {
+  LineExtractionConfig config, {
+  required bool includeDebugMasks,
+}) {
   final totalSw = Stopwatch()..start();
   final stageSw = Stopwatch()..start();
 
@@ -174,6 +185,8 @@ LineExtractionResult _extractLinesSync(
   cv.Mat? cropped;
   cv.Mat? work;
   cv.Mat? gray;
+  cv.CLAHE? clahe;
+  cv.Mat? normalizedGray;
   cv.Mat? blurred;
   cv.Mat? binary;
   cv.Mat? hKernel;
@@ -184,6 +197,7 @@ LineExtractionResult _extractLinesSync(
   cv.Mat? vMask;
   cv.Mat? vCloseKernel;
   cv.Mat? vClosed;
+  cv.Mat? morphCombined;
 
   try {
     // 1. Decode ignoring OpenCV's internal EXIF handling, then apply our
@@ -219,15 +233,26 @@ LineExtractionResult _extractLinesSync(
     final downscaleMs = stageSw.elapsedMilliseconds;
     stageSw.reset();
 
-    // 4. Grayscale -> light pre-blur -> adaptive threshold (ink white) -> denoise.
+    // 4. Grayscale -> optional CLAHE -> light pre-blur -> adaptive threshold (ink white) -> denoise.
     gray = cv.cvtColor(work, cv.COLOR_BGR2GRAY);
+    final cv.Mat contrastInput;
+    if (config.useContrastNormalization) {
+      clahe = cv.createCLAHE(
+        clipLimit: config.claheClipLimit,
+        tileGridSize: (8, 8),
+      );
+      normalizedGray = clahe.apply(gray);
+      contrastInput = normalizedGray;
+    } else {
+      contrastInput = gray;
+    }
     final preBlurK = config.resolvePreBlurKernelSize(workWidth, workHeight);
     final cv.Mat threshInput;
     if (preBlurK >= 3) {
-      blurred = cv.gaussianBlur(gray, (preBlurK, preBlurK), 0);
+      blurred = cv.gaussianBlur(contrastInput, (preBlurK, preBlurK), 0);
       threshInput = blurred;
     } else {
-      threshInput = gray;
+      threshInput = contrastInput;
     }
 
     final blockSize = config.resolveAdaptiveBlockSize(workWidth, workHeight);
@@ -283,6 +308,20 @@ LineExtractionResult _extractLinesSync(
     } else {
       vFinal = vMask;
     }
+    Uint8List? binaryMaskPng;
+    Uint8List? morphMaskPng;
+    if (includeDebugMasks) {
+      final (okBin, binBytes) = cv.imencode('.png', binary);
+      if (okBin && binBytes.isNotEmpty) {
+        binaryMaskPng = binBytes;
+      }
+      morphCombined = cv.bitwiseOR(hFinal, vFinal);
+      final (okMorph, morphBytes) = cv.imencode('.png', morphCombined);
+      if (okMorph && morphBytes.isNotEmpty) {
+        morphMaskPng = morphBytes;
+      }
+    }
+
     final thresholdMorphMs = stageSw.elapsedMilliseconds;
     stageSw.reset();
 
@@ -323,6 +362,8 @@ LineExtractionResult _extractLinesSync(
       exifOrientation: exifOrientation,
       segments: List<DetectedSegment>.unmodifiable(segments),
       overlayImageBytes: overlayBytes,
+      binaryMaskPng: binaryMaskPng,
+      morphMaskPng: morphMaskPng,
       timings: PipelineTimings(
         decodeMs: decodeMs,
         rotateCropMs: rotateCropMs,
@@ -341,6 +382,7 @@ LineExtractionResult _extractLinesSync(
       detail: e.toString(),
     );
   } finally {
+    morphCombined?.dispose();
     vClosed?.dispose();
     vMask?.dispose();
     vCloseKernel?.dispose();
@@ -351,6 +393,8 @@ LineExtractionResult _extractLinesSync(
     hKernel?.dispose();
     binary?.dispose();
     blurred?.dispose();
+    normalizedGray?.dispose();
+    clahe?.dispose();
     gray?.dispose();
     if (work != null && !identical(work, cropped)) {
       work.dispose();

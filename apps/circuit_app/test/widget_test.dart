@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:circuit_app/data/sample_circuits.dart';
 import 'package:circuit_app/main.dart';
 import 'package:circuit_app/state/circuit_analysis.dart';
+import 'package:circuit_app/state/circuit_library_store.dart';
 import 'package:circuit_app/state/schematic_editor.dart';
 import 'package:circuit_app/utils/equation_formatter.dart';
 import 'package:circuit_app/utils/grid_geometry.dart';
@@ -101,7 +102,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const CircuitApp());
+    await tester.pumpWidget(
+      CircuitApp(libraryStore: InMemoryCircuitLibraryStore()),
+    );
     await tester.pumpAndSettle();
 
     // Compact non-truncating title and no cramped preset strip label.
@@ -122,13 +125,13 @@ void main() {
     await tester.tap(find.byTooltip('خروج از حالت ویرایش'));
     await tester.pumpAndSettle();
 
-    // Overflow menu houses badge toggle and JSON IO.
+    // Overflow menu houses experimental scan chooser and display toggles.
     final moreBtn = find.byTooltip('گزینه‌های بیشتر');
     expect(moreBtn, findsOneWidget);
     await tester.tap(moreBtn);
     await tester.pumpAndSettle();
+    expect(find.text('اسکن مدار (آزمایشی)'), findsOneWidget);
     expect(find.text('مخفی کردن ولتاژ گره‌ها'), findsOneWidget);
-    expect(find.text('ورود / خروج JSON'), findsOneWidget);
 
     await tester.tap(find.text('مخفی کردن ولتاژ گره‌ها'));
     await tester.pumpAndSettle();
@@ -137,6 +140,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('نمایش ولتاژ گره‌ها'), findsOneWidget);
 
+    // Dismiss overflow menu, then open JSON IO via the Library sheet.
+    await tester.tapAt(const Offset(10, 400));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('مدارهای ذخیره‌شده'));
+    await tester.pumpAndSettle();
+    expect(find.text('ورود / خروج JSON'), findsOneWidget);
     await tester.tap(find.text('ورود / خروج JSON'));
     await tester.pumpAndSettle();
     expect(find.text('ورود و خروج JSON مدار'), findsOneWidget);

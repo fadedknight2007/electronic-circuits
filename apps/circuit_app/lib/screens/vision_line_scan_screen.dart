@@ -44,6 +44,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
 
   int _quarterTurns = 0;
   VisionCropRect _cropRect = VisionCropRect.full;
+  VisionPreviewMode _previewMode = VisionPreviewMode.finalLines;
+  VisionLineTuning _tuning = VisionLineTuning.defaults;
   bool _showOverlaySegments = true;
   bool _showTimings = false;
   bool _busy = false;
@@ -106,7 +108,7 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
     }
   }
 
-  Future<void> _extractLines() async {
+  Future<void> _extractLines({bool resetPreviewMode = true}) async {
     final picked = _picked;
     if (picked == null) return;
     setState(() {
@@ -115,15 +117,31 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
       _errorMessage = null;
     });
     try {
-      final output = await _extractor.extractLines(
-        picked.bytes,
-        cropRect: _cropRect,
-        quarterTurns: _quarterTurns,
-      );
+      final VisionLineOutput output;
+      final extractor = _extractor;
+      if (extractor is DebugVisionLineExtractor) {
+        final debugExtractor = extractor as DebugVisionLineExtractor;
+        output = await debugExtractor.extractLinesWithDebug(
+          picked.bytes,
+          cropRect: _cropRect,
+          quarterTurns: _quarterTurns,
+          includeDebugMasks: true,
+          tuning: _tuning,
+        );
+      } else {
+        output = await extractor.extractLines(
+          picked.bytes,
+          cropRect: _cropRect,
+          quarterTurns: _quarterTurns,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _output = output;
-        _showOverlaySegments = true;
+        if (resetPreviewMode) {
+          _previewMode = VisionPreviewMode.finalLines;
+          _showOverlaySegments = true;
+        }
         _busy = false;
         _busyMessage = null;
         _errorMessage = null;
@@ -384,6 +402,187 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
     );
   }
 
+  void _resetTuning() {
+    setState(() => _tuning = VisionLineTuning.defaults);
+    _extractLines(resetPreviewMode: false);
+  }
+
+  Widget _buildPreviewModeToggle() {
+    const modes = <(VisionPreviewMode, String)>[
+      (VisionPreviewMode.original, 'اصلی'),
+      (VisionPreviewMode.binary, 'باینری'),
+      (VisionPreviewMode.morphology, 'مورفولوژی'),
+      (VisionPreviewMode.finalLines, 'خطوط نهایی'),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (mode, label) in modes)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: ChoiceChip(
+                key: Key('vision_preview_mode_${mode.name}'),
+                label: Text(label, style: const TextStyle(fontSize: 12)),
+                selected: _previewMode == mode,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _previewMode = mode),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTuningControls(ColorScheme colorScheme) {
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: const Key('vision_tuning_expansion_tile'),
+          dense: true,
+          initiallyExpanded: false,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          leading: Icon(
+            Icons.tune_rounded,
+            size: 18,
+            color: colorScheme.primary,
+          ),
+          title: const Text(
+            'تنظیمات تشخیص خطوط',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 145),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSliderRow(
+                      sliderKey: const Key('vision_slider_threshold_c'),
+                      label: 'حساسیت نور',
+                      valueLabel: _tuning.adaptiveThresholdC.toStringAsFixed(1),
+                      value: _tuning.adaptiveThresholdC,
+                      min: 2.0,
+                      max: 20.0,
+                      divisions: 36,
+                      onChanged: (v) => setState(
+                        () => _tuning = _tuning.copyWith(adaptiveThresholdC: v),
+                      ),
+                      onChangeEnd: (_) =>
+                          _extractLines(resetPreviewMode: false),
+                    ),
+                    _buildSliderRow(
+                      sliderKey: const Key('vision_slider_min_length'),
+                      label: 'حداقل طول خط',
+                      valueLabel:
+                          '${(_tuning.minLineLengthRatio * 100).toStringAsFixed(1)}%',
+                      value: _tuning.minLineLengthRatio,
+                      min: 0.015,
+                      max: 0.09,
+                      divisions: 30,
+                      onChanged: (v) => setState(
+                        () => _tuning = _tuning.copyWith(minLineLengthRatio: v),
+                      ),
+                      onChangeEnd: (_) =>
+                          _extractLines(resetPreviewMode: false),
+                    ),
+                    _buildSliderRow(
+                      sliderKey: const Key('vision_slider_bridge_gap'),
+                      label: 'اتصال قطعات شکسته',
+                      valueLabel:
+                          '${(_tuning.bridgeGapRatio * 100).toStringAsFixed(2)}%',
+                      value: _tuning.bridgeGapRatio,
+                      min: 0.0,
+                      max: 0.02,
+                      divisions: 20,
+                      onChanged: (v) => setState(
+                        () => _tuning = _tuning.copyWith(bridgeGapRatio: v),
+                      ),
+                      onChangeEnd: (_) =>
+                          _extractLines(resetPreviewMode: false),
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        key: const Key('vision_reset_tuning_button'),
+                        onPressed: _resetTuning,
+                        icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                        label: const Text(
+                          'بازنشانی',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSliderRow({
+    required Key sliderKey,
+    required String label,
+    required String valueLabel,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double> onChanged,
+    required ValueChanged<double> onChangeEnd,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 12)),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                valueLabel,
+                style: engineeringTextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+          ),
+          child: Slider(
+            key: sliderKey,
+            value: value.clamp(min, max).toDouble(),
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildOverlayStage(VisionLineOutput output, ColorScheme colorScheme) {
     final horizontalCount = output.segments
         .where((s) => (s.p2.x - s.p1.x).abs() >= (s.p2.y - s.p1.y).abs())
@@ -393,13 +592,16 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _buildPreviewModeToggle(),
+        const SizedBox(height: 8),
         Expanded(
           child: VisionSegmentDebugOverlay(
             output: output,
             showSegments: _showOverlaySegments,
+            previewMode: _previewMode,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
@@ -432,8 +634,9 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                       Switch(
                         key: const Key('vision_toggle_overlay_switch'),
                         value: _showOverlaySegments,
-                        onChanged: (v) =>
-                            setState(() => _showOverlaySegments = v),
+                        onChanged: _previewMode == VisionPreviewMode.finalLines
+                            ? (v) => setState(() => _showOverlaySegments = v)
+                            : null,
                       ),
                     ],
                   ),
@@ -444,7 +647,9 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      'در این مرحله (V2b) هیچ قطعه‌ای ساخته نمی‌شود؛ این لایه فقط برای بررسی دقت استخراج خطوط است.',
+                      'در نسخه V2b فقط خطوط سیم استخراج می‌شوند؛ بازسازی خودکار مدار در نسخه V2c اضافه خواهد شد.',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11.5,
                         color: colorScheme.onSurfaceVariant,
@@ -486,6 +691,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 8),
+        _buildTuningControls(colorScheme),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,

@@ -104,6 +104,8 @@ class VisionLineOutput {
     required this.segments,
     required this.overlayImageBytes,
     required this.timings,
+    this.binaryMaskPng,
+    this.morphMaskPng,
   });
 
   final int width;
@@ -114,6 +116,37 @@ class VisionLineOutput {
   final List<DetectedSegment> segments;
   final Uint8List overlayImageBytes;
   final VisionLineTimings timings;
+  final Uint8List? binaryMaskPng;
+  final Uint8List? morphMaskPng;
+}
+
+/// Interactive slider overrides for V2b real-photo line extraction tuning.
+class VisionLineTuning {
+  const VisionLineTuning({
+    this.adaptiveThresholdC = 7.0,
+    this.minLineLengthRatio = 0.025,
+    this.bridgeGapRatio = 0.008,
+  });
+
+  static const VisionLineTuning defaults = VisionLineTuning();
+
+  final double adaptiveThresholdC;
+  final double minLineLengthRatio;
+  final double bridgeGapRatio;
+
+  double get mergeGapRatio => (bridgeGapRatio * 3.0).clamp(0.008, 0.06);
+
+  VisionLineTuning copyWith({
+    double? adaptiveThresholdC,
+    double? minLineLengthRatio,
+    double? bridgeGapRatio,
+  }) {
+    return VisionLineTuning(
+      adaptiveThresholdC: adaptiveThresholdC ?? this.adaptiveThresholdC,
+      minLineLengthRatio: minLineLengthRatio ?? this.minLineLengthRatio,
+      bridgeGapRatio: bridgeGapRatio ?? this.bridgeGapRatio,
+    );
+  }
 }
 
 /// App-level exception carrying a user-facing Persian message.
@@ -139,6 +172,19 @@ abstract class VisionLineExtractor {
     Uint8List imageBytes, {
     VisionCropRect cropRect = VisionCropRect.full,
     int quarterTurns = 0,
+  });
+}
+
+/// Optional extended interface implemented by engines that support debug mask
+/// PNG outputs and live real-photo threshold tuning without breaking existing
+/// [VisionLineExtractor] test fakes.
+abstract interface class DebugVisionLineExtractor {
+  Future<VisionLineOutput> extractLinesWithDebug(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+    bool includeDebugMasks = true,
+    VisionLineTuning tuning = VisionLineTuning.defaults,
   });
 }
 

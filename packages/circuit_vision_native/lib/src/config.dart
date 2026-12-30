@@ -10,6 +10,8 @@ class LineExtractionConfig {
     this.maxLongSidePx = 1600,
     this.previewMaxLongSidePx = 1600,
     this.preBlurKernelRatio = 0.002,
+    this.useContrastNormalization = false,
+    this.claheClipLimit = 2.0,
     this.adaptiveBlockSizeRatio = 0.035,
     this.adaptiveThresholdC = 10.0,
     this.denoiseMinAreaRatio = 0.000015,
@@ -23,6 +25,7 @@ class LineExtractionConfig {
   }) : assert(maxLongSidePx >= 64, 'maxLongSidePx must be >= 64'),
        assert(previewMaxLongSidePx >= 64, 'previewMaxLongSidePx must be >= 64'),
        assert(preBlurKernelRatio >= 0.0, 'preBlurKernelRatio must be >= 0'),
+       assert(claheClipLimit > 0.0, 'claheClipLimit must be > 0'),
        assert(
          adaptiveBlockSizeRatio > 0.0 && adaptiveBlockSizeRatio < 1.0,
          'adaptiveBlockSizeRatio must be in (0, 1)',
@@ -42,6 +45,34 @@ class LineExtractionConfig {
        assert(mergeGapRatio >= 0.0, 'mergeGapRatio must be >= 0'),
        assert(mergeOffsetRatio >= 0.0, 'mergeOffsetRatio must be >= 0');
 
+  /// Baseline preset matching the original clean-canvas defaults.
+  const LineExtractionConfig.synthetic() : this();
+
+  /// Tuned preset for phone photos of notebook/whiteboard circuit sketches:
+  /// - Mild CLAHE contrast normalization + wider adaptive block size to absorb
+  ///   uneven lighting and shadows.
+  /// - Smaller pre-blur kernel and lower adaptive `C` so thin/faint pen strokes
+  ///   survive thresholding.
+  /// - Shorter H/V morphological opening kernel and lower aspect ratio so short
+  ///   wire stubs remain intact.
+  /// - Slightly wider directional closing and collinear merge gap/offset to
+  ///   tolerate small (~2–5°) hand-held camera tilt and broken pen strokes.
+  const LineExtractionConfig.realPhoto()
+    : this(
+        preBlurKernelRatio: 0.001,
+        useContrastNormalization: true,
+        claheClipLimit: 2.0,
+        adaptiveBlockSizeRatio: 0.05,
+        adaptiveThresholdC: 7.0,
+        denoiseMinAreaRatio: 0.00001,
+        minLineLengthRatio: 0.025,
+        maxLineThicknessRatio: 0.035,
+        minAspectRatio: 2.0,
+        bridgeGapRatio: 0.008,
+        mergeGapRatio: 0.024,
+        mergeOffsetRatio: 0.012,
+      );
+
   /// Maximum length of the longer side before thresholding/morphology.
   final int maxLongSidePx;
 
@@ -51,6 +82,13 @@ class LineExtractionConfig {
   /// Gaussian blur kernel size relative to the working image long side
   /// (rounded to an odd integer >= 3 when > 0).
   final double preBlurKernelRatio;
+
+  /// When `true`, applies lightweight CLAHE local contrast normalization on
+  /// the grayscale image before blurring and adaptive thresholding.
+  final bool useContrastNormalization;
+
+  /// Clip limit passed to `cv.createCLAHE` when [useContrastNormalization] is true.
+  final double claheClipLimit;
 
   /// Adaptive threshold neighborhood block size relative to the shorter side
   /// (clamped to an odd integer in `[11, minSide]`, or `3` for tiny images).
@@ -88,6 +126,46 @@ class LineExtractionConfig {
 
   /// Informational limit used by UI if someone crops an ultra-thin strip.
   final double maxCropAspectWarning;
+
+  /// Returns a copy with selected thresholds overridden.
+  LineExtractionConfig copyWith({
+    int? maxLongSidePx,
+    int? previewMaxLongSidePx,
+    double? preBlurKernelRatio,
+    bool? useContrastNormalization,
+    double? claheClipLimit,
+    double? adaptiveBlockSizeRatio,
+    double? adaptiveThresholdC,
+    double? denoiseMinAreaRatio,
+    double? minLineLengthRatio,
+    double? maxLineThicknessRatio,
+    double? minAspectRatio,
+    double? bridgeGapRatio,
+    double? mergeGapRatio,
+    double? mergeOffsetRatio,
+    double? maxCropAspectWarning,
+  }) {
+    return LineExtractionConfig(
+      maxLongSidePx: maxLongSidePx ?? this.maxLongSidePx,
+      previewMaxLongSidePx: previewMaxLongSidePx ?? this.previewMaxLongSidePx,
+      preBlurKernelRatio: preBlurKernelRatio ?? this.preBlurKernelRatio,
+      useContrastNormalization:
+          useContrastNormalization ?? this.useContrastNormalization,
+      claheClipLimit: claheClipLimit ?? this.claheClipLimit,
+      adaptiveBlockSizeRatio:
+          adaptiveBlockSizeRatio ?? this.adaptiveBlockSizeRatio,
+      adaptiveThresholdC: adaptiveThresholdC ?? this.adaptiveThresholdC,
+      denoiseMinAreaRatio: denoiseMinAreaRatio ?? this.denoiseMinAreaRatio,
+      minLineLengthRatio: minLineLengthRatio ?? this.minLineLengthRatio,
+      maxLineThicknessRatio:
+          maxLineThicknessRatio ?? this.maxLineThicknessRatio,
+      minAspectRatio: minAspectRatio ?? this.minAspectRatio,
+      bridgeGapRatio: bridgeGapRatio ?? this.bridgeGapRatio,
+      mergeGapRatio: mergeGapRatio ?? this.mergeGapRatio,
+      mergeOffsetRatio: mergeOffsetRatio ?? this.mergeOffsetRatio,
+      maxCropAspectWarning: maxCropAspectWarning ?? this.maxCropAspectWarning,
+    );
+  }
 
   /// Computes an odd adaptive-threshold block size suitable for `width x height`.
   int resolveAdaptiveBlockSize(int width, int height) {

@@ -236,5 +236,81 @@ void main() {
         expect(res.segments, hasLength(2));
       }
     });
+
+    test('debug masks returned only when includeDebugMasks is true', () {
+      final png = _renderSyntheticPng(640, 480, (c) {
+        final black = cv.Scalar(0, 0, 0, 0);
+        cv.line(c, cv.Point(80, 120), cv.Point(560, 120), black, thickness: 3);
+        cv.line(c, cv.Point(80, 120), cv.Point(80, 360), black, thickness: 3);
+      });
+
+      final withoutMasks = extractLinesSyncForTest(png);
+      expect(withoutMasks.binaryMaskPng, isNull);
+      expect(withoutMasks.morphMaskPng, isNull);
+
+      final withMasks = extractLinesSyncForTest(
+        png,
+        config: const LineExtractionConfig.realPhoto(),
+        includeDebugMasks: true,
+      );
+      expect(withMasks.binaryMaskPng, isNotNull);
+      expect(withMasks.morphMaskPng, isNotNull);
+
+      final binMat = cv.imdecode(withMasks.binaryMaskPng!, cv.IMREAD_GRAYSCALE);
+      final morphMat = cv.imdecode(
+        withMasks.morphMaskPng!,
+        cv.IMREAD_GRAYSCALE,
+      );
+      try {
+        expect(binMat.cols, withMasks.workWidth);
+        expect(binMat.rows, withMasks.workHeight);
+        expect(morphMat.cols, withMasks.workWidth);
+        expect(morphMat.rows, withMasks.workHeight);
+      } finally {
+        morphMat.dispose();
+        binMat.dispose();
+      }
+    });
+
+    test('realPhoto preset handles uneven shadow and short broken wire stubs', () {
+      final png = _renderSyntheticPng(800, 600, (c) {
+        // Apply horizontal illumination gradient from bright (245) to shadowed (135).
+        for (var x = 0; x < 800; x++) {
+          final v = (245 - (x / 799.0) * 110).round();
+          cv.line(
+            c,
+            cv.Point(x, 0),
+            cv.Point(x, 599),
+            cv.Scalar(v.toDouble(), v.toDouble(), v.toDouble(), 0),
+            thickness: 1,
+          );
+        }
+        final ink = cv.Scalar(40, 40, 40, 0);
+        // Slightly broken horizontal wire across the shadow gradient (3px gap).
+        cv.line(c, cv.Point(100, 200), cv.Point(398, 200), ink, thickness: 3);
+        cv.line(c, cv.Point(402, 200), cv.Point(700, 200), ink, thickness: 3);
+        // Short vertical wire stub (36 px) that default 0.045 ratio drops at 800px.
+        cv.line(c, cv.Point(100, 200), cv.Point(100, 236), ink, thickness: 3);
+      });
+
+      final res = extractLinesSyncForTest(
+        png,
+        config: const LineExtractionConfig.realPhoto(),
+      );
+      expect(
+        res.segments.any((s) => _matchesSegment(s, 100, 200, 700, 200, 8.0)),
+        isTrue,
+        reason:
+            'Expected bridged horizontal line across shadow in ${res.segments}',
+      );
+      expect(
+        res.segments.any(
+          (s) =>
+              (s.p1.x - s.p2.x).abs() < 4.0 && (s.p1.y - s.p2.y).abs() >= 25.0,
+        ),
+        isTrue,
+        reason: 'Expected short vertical stub to survive in ${res.segments}',
+      );
+    });
   });
 }

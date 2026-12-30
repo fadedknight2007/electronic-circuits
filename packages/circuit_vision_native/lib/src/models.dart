@@ -126,6 +126,8 @@ class LineExtractionResult {
     required this.segments,
     required this.overlayImageBytes,
     required this.timings,
+    this.binaryMaskPng,
+    this.morphMaskPng,
   });
 
   /// Width of the cropped+rotated image in pixels (coordinate space of [segments]).
@@ -151,4 +153,12 @@ class LineExtractionResult {
 
   /// Stage-by-stage timing breakdown for benchmarking on real devices.
   final PipelineTimings timings;
+
+  /// Optional PNG of the denoised binary ink mask (populated only when
+  /// `includeDebugMasks: true`).
+  final Uint8List? binaryMaskPng;
+
+  /// Optional PNG of the combined H+V mask after morphological opening/closing
+  /// (populated only when `includeDebugMasks: true`).
+  final Uint8List? morphMaskPng;
 }
