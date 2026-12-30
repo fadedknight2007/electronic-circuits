@@ -39,6 +39,9 @@ dependencies:
     path: ../../packages/circuit_core
   circuit_vision:
     path: ../../packages/circuit_vision
+  circuit_vision_native:
+    path: ../../packages/circuit_vision_native
+  image_picker: 1.2.4
 
 dev_dependencies:
   flutter_test:

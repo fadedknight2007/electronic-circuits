@@ -1,0 +1,240 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:circuit_vision/circuit_vision.dart';
+import 'package:circuit_vision_native/circuit_vision_native.dart';
+import 'package:dartcv4/dartcv.dart' as cv;
+import 'package:test/test.dart';
+
+Uint8List _renderSyntheticPng(
+  int width,
+  int height,
+  void Function(cv.Mat canvas) draw,
+) {
+  final canvas = cv.Mat.fromScalar(
+    height,
+    width,
+    cv.MatType.CV_8UC3,
+    cv.Scalar(255, 255, 255, 0),
+  );
+  try {
+    draw(canvas);
+    final (ok, png) = cv.imencode('.png', canvas);
+    expect(ok, isTrue);
+    return png;
+  } finally {
+    canvas.dispose();
+  }
+}
+
+/// Checks that [actual] contains a segment matching `(x1, y1)-(x2, y2)`
+/// (either endpoint order) within [tolerance] pixels.
+bool _matchesSegment(
+  DetectedSegment actual,
+  double x1,
+  double y1,
+  double x2,
+  double y2,
+  double tolerance,
+) {
+  bool close(double a, double b) => (a - b).abs() <= tolerance;
+  final forward =
+      close(actual.p1.x, x1) &&
+      close(actual.p1.y, y1) &&
+      close(actual.p2.x, x2) &&
+      close(actual.p2.y, y2);
+  final reverse =
+      close(actual.p1.x, x2) &&
+      close(actual.p1.y, y2) &&
+      close(actual.p2.x, x1) &&
+      close(actual.p2.y, y1);
+  return forward || reverse;
+}
+
+void main() {
+  const tol = 5.0;
+
+  group('Synthetic line extraction', () {
+    test('extracts H and V lines of a rectangular loop within 5 px', () {
+      final png = _renderSyntheticPng(800, 600, (c) {
+        final black = cv.Scalar(0, 0, 0, 0);
+        // Top and bottom horizontal wires
+        cv.line(c, cv.Point(100, 120), cv.Point(700, 120), black, thickness: 4);
+        cv.line(c, cv.Point(100, 480), cv.Point(700, 480), black, thickness: 4);
+        // Left and right vertical wires
+        cv.line(c, cv.Point(100, 120), cv.Point(100, 480), black, thickness: 4);
+        cv.line(c, cv.Point(700, 120), cv.Point(700, 480), black, thickness: 4);
+      });
+
+      final res = extractLinesSyncForTest(png);
+      expect(res.width, 800);
+      expect(res.height, 600);
+      expect(res.workWidth, 800);
+      expect(res.workHeight, 600);
+      expect(res.segments, hasLength(4));
+
+      final expected = const [
+        (100.0, 120.0, 700.0, 120.0),
+        (100.0, 480.0, 700.0, 480.0),
+        (100.0, 120.0, 100.0, 480.0),
+        (700.0, 120.0, 700.0, 480.0),
+      ];
+      for (final (x1, y1, x2, y2) in expected) {
+        expect(
+          res.segments.any((s) => _matchesSegment(s, x1, y1, x2, y2, tol)),
+          isTrue,
+          reason:
+              'Expected segment ($x1,$y1)-($x2,$y2) not found in ${res.segments}',
+        );
+      }
+    });
+
+    test('crossing (+) yields two continuous H and V segments', () {
+      final png = _renderSyntheticPng(600, 600, (c) {
+        final black = cv.Scalar(0, 0, 0, 0);
+        cv.line(c, cv.Point(100, 300), cv.Point(500, 300), black, thickness: 4);
+        cv.line(c, cv.Point(300, 100), cv.Point(300, 500), black, thickness: 4);
+      });
+
+      final res = extractLinesSyncForTest(png);
+      expect(res.segments, hasLength(2));
+      expect(
+        res.segments.any((s) => _matchesSegment(s, 100, 300, 500, 300, tol)),
+        isTrue,
+        reason: 'Missing horizontal crossing line in ${res.segments}',
+      );
+      expect(
+        res.segments.any((s) => _matchesSegment(s, 300, 100, 300, 500, tol)),
+        isTrue,
+        reason: 'Missing vertical crossing line in ${res.segments}',
+      );
+    });
+
+    test('filters isolated dust speckles while preserving circuit lines', () {
+      final rng = math.Random(42);
+      final png = _renderSyntheticPng(800, 600, (c) {
+        final black = cv.Scalar(0, 0, 0, 0);
+        cv.line(c, cv.Point(120, 200), cv.Point(680, 200), black, thickness: 4);
+        cv.line(c, cv.Point(400, 120), cv.Point(400, 500), black, thickness: 4);
+        // Scatter 120 small speckles (1x1 to 3x3).
+        for (var i = 0; i < 120; i++) {
+          final x = rng.nextInt(790);
+          final y = rng.nextInt(590);
+          final sz = 1 + rng.nextInt(3);
+          cv.rectangle(c, cv.Rect(x, y, sz, sz), black, thickness: -1);
+        }
+      });
+
+      final res = extractLinesSyncForTest(png);
+      expect(res.segments, hasLength(2));
+      expect(
+        res.segments.any((s) => _matchesSegment(s, 120, 200, 680, 200, tol)),
+        isTrue,
+      );
+      expect(
+        res.segments.any((s) => _matchesSegment(s, 400, 120, 400, 500, tol)),
+        isTrue,
+      );
+    });
+
+    test(
+      'downscales images above 1600 px while returning cropped-pixel coords',
+      () {
+        final png = _renderSyntheticPng(2400, 1800, (c) {
+          final black = cv.Scalar(0, 0, 0, 0);
+          cv.line(
+            c,
+            cv.Point(300, 450),
+            cv.Point(2100, 450),
+            black,
+            thickness: 8,
+          );
+          cv.line(
+            c,
+            cv.Point(1200, 300),
+            cv.Point(1200, 1500),
+            black,
+            thickness: 8,
+          );
+        });
+
+        final res = extractLinesSyncForTest(png);
+        expect(res.width, 2400);
+        expect(res.height, 1800);
+        expect(
+          math.max(res.workWidth, res.workHeight),
+          lessThanOrEqualTo(1600),
+        );
+        expect(res.segments, hasLength(2));
+        expect(
+          res.segments.any((s) => _matchesSegment(s, 300, 450, 2100, 450, tol)),
+          isTrue,
+          reason: 'Scaled horizontal line mismatch: ${res.segments}',
+        );
+        expect(
+          res.segments.any(
+            (s) => _matchesSegment(s, 1200, 300, 1200, 1500, tol),
+          ),
+          isTrue,
+          reason: 'Scaled vertical line mismatch: ${res.segments}',
+        );
+      },
+    );
+
+    test(
+      'applies 90° CW rotation then crop, returning cropped-image pixels',
+      () {
+        // Original: 800x600. Horizontal line at y=150, x=200..600.
+        // After 90° CW rotation: 600x800. Vertical line at x=449, y=200..600.
+        // After crop (left=0.5, top=0.0, right=1.0, bottom=1.0): 300x800.
+        // Line in cropped coordinates: x = 449 - 300 = 149, y = 200..600.
+        final png = _renderSyntheticPng(800, 600, (c) {
+          cv.line(
+            c,
+            cv.Point(200, 150),
+            cv.Point(600, 150),
+            cv.Scalar(0, 0, 0, 0),
+            thickness: 4,
+          );
+        });
+
+        final res = extractLinesSyncForTest(
+          png,
+          quarterTurns: 1,
+          cropRect: const NormalizedCropRect(
+            left: 0.5,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+          ),
+        );
+        expect(res.width, 300);
+        expect(res.height, 800);
+        expect(res.segments, hasLength(1));
+        expect(
+          _matchesSegment(res.segments.single, 149, 200, 149, 600, tol),
+          isTrue,
+          reason: 'Unexpected rotated+cropped segment: ${res.segments.single}',
+        );
+      },
+    );
+
+    test('blank image produces no segments', () {
+      final png = _renderSyntheticPng(400, 300, (_) {});
+      final res = extractLinesSyncForTest(png);
+      expect(res.segments, isEmpty);
+    });
+
+    test('repeated runs release all native Mats without crashing', () {
+      final png = _renderSyntheticPng(640, 480, (c) {
+        final black = cv.Scalar(0, 0, 0, 0);
+        cv.line(c, cv.Point(80, 120), cv.Point(560, 120), black, thickness: 3);
+        cv.line(c, cv.Point(80, 120), cv.Point(80, 360), black, thickness: 3);
+      });
+      for (var i = 0; i < 10; i++) {
+        final res = extractLinesSyncForTest(png);
+        expect(res.segments, hasLength(2));
+      }
+    });
+  });
+}

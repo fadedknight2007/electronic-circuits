@@ -30,8 +30,32 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Cache native OpenCV build (hooks_runner)
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/circuit_vision_native/.dart_tool/hooks_runner
+            apps/circuit_app/.dart_tool/hooks_runner
+          key: dartcv4-hooks-${{ runner.os }}-${{ hashFiles('packages/circuit_vision_native/pubspec.yaml', 'packages/circuit_vision_native/pubspec.lock', 'apps/circuit_app/pubspec.lock') }}
+          restore-keys: |
+            dartcv4-hooks-${{ runner.os }}-
+
       - name: Analyze and test circuit_core
         working-directory: packages/circuit_core
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+
+      - name: Analyze and test circuit_vision
+        working-directory: packages/circuit_vision
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+
+      - name: Analyze and test circuit_vision_native
+        working-directory: packages/circuit_vision_native
         run: |
           dart pub get
           dart analyze
@@ -93,6 +117,14 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Cache native OpenCV build (hooks_runner)
+        uses: actions/cache@v4
+        with:
+          path: apps/circuit_app/.dart_tool/hooks_runner
+          key: dartcv4-android-${{ runner.os }}-${{ hashFiles('packages/circuit_vision_native/pubspec.yaml', 'apps/circuit_app/pubspec.lock') }}
+          restore-keys: |
+            dartcv4-android-${{ runner.os }}-
+
       - name: Install circuit_app dependencies
         working-directory: apps/circuit_app
         run: flutter pub get
@@ -104,6 +136,14 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: flutter build apk --release --target-platform android-arm64
+
+      - name: Report APK size per ABI
+        run: |
+          APK_PATH="apps/circuit_app/build/app/outputs/flutter-apk/app-release.apk"
+          SIZE_BYTES="$(stat -c%s "${APK_PATH}")"
+          echo "arm64-v8a APK size: ${SIZE_BYTES} bytes (baseline v0.1.0: 18075929 bytes)"
+          echo "### APK Size Comparison" >> "${GITHUB_STEP_SUMMARY}"
+          echo "- \`arm64-v8a\`: \`${SIZE_BYTES}\` bytes (baseline v0.1.0: \`18,075,929\` bytes)" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Verify APK signature
         run: |

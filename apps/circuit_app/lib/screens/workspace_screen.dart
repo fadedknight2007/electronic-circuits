@@ -17,6 +17,7 @@ import '../widgets/query_manager_sheet.dart';
 import '../widgets/results_panel.dart';
 import '../widgets/schematic_canvas.dart';
 import '../widgets/what_if_sheet.dart';
+import 'vision_line_scan_screen.dart';
 import 'vision_review_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
@@ -453,6 +454,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _showSnack('پیش‌نویس تشخیص تصویر به مدار اعمال شد.');
   }
 
+  Future<void> _openVisionLineScan() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => const VisionLineScanScreen(),
+      ),
+    );
+  }
+
   bool get _canOpenWhatIf =>
       _analysis.isValid &&
       _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
@@ -574,6 +583,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       _openJsonIo();
                     } else if (value == 'vision_review') {
                       _openVisionReview();
+                    } else if (value == 'vision_line_scan') {
+                      _openVisionLineScan();
                     } else if (value == 'what_if') {
                       _openWhatIf();
                     }
@@ -688,6 +699,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                           Flexible(
                             child: Text(
                               'بررسی تشخیص تصویر',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'vision_line_scan',
+                      child: Row(
+                        children: [
+                          Icon(Icons.add_a_photo_outlined, size: 20),
+                          SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              'اسکن تصویر و استخراج خطوط',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
