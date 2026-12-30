@@ -1,0 +1,335 @@
+import 'dart:math' as math;
+
+import 'package:circuit_core/circuit_core.dart';
+
+const List<(double, String)> _siPrefixes = [
+  (1e9, 'G'),
+  (1e6, 'M'),
+  (1e3, 'k'),
+  (1.0, ''),
+  (1e-3, 'm'),
+  (1e-6, 'µ'),
+  (1e-9, 'n'),
+  (1e-12, 'p'),
+];
+
+double cleanZero(double value, {double epsilon = 1e-15}) {
+  if (!value.isFinite) return value;
+  return value.abs() < epsilon ? 0.0 : value;
+}
+
+/// Formats a numeric value using SI engineering prefixes (`n`, `µ`, `m`, `k`, `M`).
+String formatEngineering(
+  double value,
+  String unit, {
+  int significantDigits = 4,
+}) {
+  final cleaned = cleanZero(value);
+  if (!cleaned.isFinite) {
+    return cleaned.isNaN ? 'NaN $unit' : '${cleaned.isNegative ? '-' : ''}∞ $unit';
+  }
+  if (cleaned == 0.0) {
+    return unit.isEmpty ? '0' : '0 $unit';
+  }
+
+  final abs = cleaned.abs();
+  double scale = 1.0;
+  String prefix = '';
+
+  if (abs >= 1e12 || abs < 1e-12) {
+    return unit.isEmpty
+        ? _formatSci(cleaned, significantDigits)
+        : '${_formatSci(cleaned, significantDigits)} $unit';
+  }
+
+  for (final (factor, sym) in _siPrefixes) {
+    if (abs >= factor * 0.999999) {
+      scale = factor;
+      prefix = sym;
+      break;
+    }
+  }
+
+  final scaled = cleaned / scale;
+  final formatted = _formatCompactNumber(scaled, significantDigits: significantDigits);
+  return unit.isEmpty ? '$formatted$prefix' : '$formatted $prefix$unit';
+}
+
+String formatVoltage(double volts) => formatEngineering(volts, 'V');
+String formatCurrent(double amps) => formatEngineering(amps, 'A');
+String formatResistance(double ohms) => formatEngineering(ohms, 'Ω');
+String formatPower(double watts) => formatEngineering(watts, 'W');
+
+String formatPartUnit(PartType type) {
+  switch (type) {
+    case PartType.r:
+      return 'Ω';
+    case PartType.v:
+      return 'V';
+    case PartType.i:
+      return 'A';
+    case PartType.vcvs:
+      return 'V/V';
+    case PartType.vccs:
+      return 'S';
+    case PartType.ccvs:
+      return 'Ω';
+    case PartType.cccs:
+      return 'A/A';
+    case PartType.gnd:
+      return '';
+  }
+}
+
+String formatPartValue(PartType type, double? value) {
+  if (value == null || type == PartType.gnd) return '';
+  switch (type) {
+    case PartType.r:
+      return formatResistance(value);
+    case PartType.v:
+      return formatVoltage(value);
+    case PartType.i:
+      return formatCurrent(value);
+    case PartType.vcvs:
+    case PartType.cccs:
+      return '${_formatCompactNumber(cleanZero(value))}×';
+    case PartType.vccs:
+      return formatEngineering(value, 'S');
+    case PartType.ccvs:
+      return formatResistance(value);
+    case PartType.gnd:
+      return '';
+  }
+}
+
+String _formatSci(double value, int sigDigits) {
+  final str = value.toStringAsExponential(math.max(0, sigDigits - 1));
+  final parts = str.split('e');
+  final mantissa = _trimTrailingZeros(parts[0]);
+  final exp = int.parse(parts[1]);
+  return '${mantissa}e$exp';
+}
+
+String _formatCompactNumber(double value, {int significantDigits = 4}) {
+  final cleaned = cleanZero(value);
+  if (cleaned == 0.0) return '0';
+  final abs = cleaned.abs();
+  if (abs >= 1e6 || abs < 1e-4) {
+    return _formatSci(cleaned, significantDigits);
+  }
+  final int decimals;
+  if (abs >= 100) {
+    decimals = math.max(0, significantDigits - 3);
+  } else if (abs >= 10) {
+    decimals = math.max(0, significantDigits - 2);
+  } else if (abs >= 1) {
+    decimals = math.max(0, significantDigits - 1);
+  } else {
+    final lead = (-math.log(abs) / math.ln10).floor() + 1;
+    decimals = math.min(6, lead + significantDigits - 1);
+  }
+  return _trimTrailingZeros(cleaned.toStringAsFixed(decimals));
+}
+
+String _trimTrailingZeros(String s) {
+  if (!s.contains('.')) return s == '-0' ? '0' : s;
+  var out = s.replaceFirst(RegExp(r'0+$'), '');
+  if (out.endsWith('.')) out = out.substring(0, out.length - 1);
+  return out == '-0' ? '0' : out;
+}
+
+String formatEquation(Equation equation) {
+  final left = _formatTermList(equation.left);
+  final right = _formatTermList(equation.right);
+  return '$left = $right';
+}
+
+String _formatTermList(List<Term> terms) {
+  if (terms.isEmpty) return '0';
+  final buffer = StringBuffer();
+  for (var i = 0; i < terms.length; i++) {
+    final (isNeg, mag) = _formatTermParts(terms[i]);
+    if (i == 0) {
+      if (isNeg) buffer.write('−');
+      buffer.write(mag);
+    } else {
+      buffer.write(isNeg ? ' − ' : ' + ');
+      buffer.write(mag);
+    }
+  }
+  return buffer.toString();
+}
+
+/// Formats a single [Term] into a readable mathematical string.
+String formatTerm(Term term) {
+  final (isNeg, mag) = _formatTermParts(term);
+  return isNeg ? '−$mag' : mag;
+}
+
+(bool isNegative, String magnitude) _formatTermParts(Term term) {
+  switch (term) {
+    case Constant(:final value):
+      final c = cleanZero(value);
+      return (c < 0, _formatCompactNumber(c.abs()));
+    case NodeVoltage(:final coef, :final node):
+      return _withCoef(coef, 'V$node');
+    case ResistorCurrent(:final coef, :final from, :final to, :final elementId):
+      return _withCoef(coef, '(V$from − V$to)/$elementId');
+    case UnknownCurrent(:final coef, :final elementId):
+      return _withCoef(coef, 'I($elementId)');
+    case ControlVariable(:final elementId):
+      return (false, 'Ctrl($elementId)');
+  }
+}
+
+(bool isNegative, String magnitude) _withCoef(double coef, String symbol) {
+  final c = cleanZero(coef);
+  if (c == 0.0) return (false, '0');
+  final isNeg = c < 0;
+  final abs = c.abs();
+  if ((abs - 1.0).abs() < 1e-12) {
+    return (isNeg, symbol);
+  }
+  return (isNeg, '${_formatCompactNumber(abs)}·$symbol');
+}
+
+String stepKindTitle(StepKind kind) {
+  switch (kind) {
+    case StepKind.reference:
+      return 'انتخاب گره مرجع (زمین)';
+    case StepKind.knownVoltages:
+      return 'ولتاژ گره‌های معلوم';
+    case StepKind.controlVariables:
+      return 'تعریف متغیرهای کنترلی';
+    case StepKind.supernode:
+      return 'شناسایی ابرگره';
+    case StepKind.kcl:
+      return 'قانون جریان کیرشهف (KCL)';
+    case StepKind.constraint:
+      return 'معادله قیدی منبع ولتاژ';
+    case StepKind.solution:
+      return 'دستگاه معادلات خطی (MNA)';
+    case StepKind.results:
+      return 'نتایج نهایی تحلیل';
+  }
+}
+
+String stepKindDescription(StepKind kind) {
+  switch (kind) {
+    case StepKind.reference:
+      return 'پتانسیل گره زمین برابر صفر ولت فرض می‌شود تا مرجع سنجش سایر گره‌ها باشد.';
+    case StepKind.knownVoltages:
+      return 'گره‌هایی که مستقیماً با منبع ولتاژ به زمین متصل‌اند مقدار ولتاژ مشخص دارند.';
+    case StepKind.controlVariables:
+      return 'متغیر کنترلی منابع وابسته بر حسب ولتاژ گره‌ها یا جریان شاخه‌ها بیان می‌شود.';
+    case StepKind.supernode:
+      return 'گره‌های متصل به یک منبع ولتاژ شناور در یک ابرگره ادغام می‌شوند تا KCL مشترک نوشته شود.';
+    case StepKind.kcl:
+      return 'مجموع جبری جریان‌های خروجی از گره (یا ابرگره) برابر صفر است.';
+    case StepKind.constraint:
+      return 'اختلاف پتانسیل دو سر منبع ولتاژ معادله قیدی اضافی را ایجاد می‌کند.';
+    case StepKind.solution:
+      return 'تمام معادلات KCL و قیدی در قالب یک دستگاه خطی هم‌زمان حل می‌شوند.';
+    case StepKind.results:
+      return 'ولتاژ تمام گره‌ها و جریان و توان مصرفی/تولیدی تمام المان‌ها محاسبه شد.';
+  }
+}
+
+String partTypeLabel(PartType type) {
+  switch (type) {
+    case PartType.r:
+      return 'مقاومت (R)';
+    case PartType.v:
+      return 'منبع ولتاژ (V)';
+    case PartType.i:
+      return 'منبع جریان (I)';
+    case PartType.vcvs:
+      return 'منبع ولتاژ وابسته به ولتاژ (VCVS)';
+    case PartType.vccs:
+      return 'منبع جریان وابسته به ولتاژ (VCCS)';
+    case PartType.ccvs:
+      return 'منبع ولتاژ وابسته به جریان (CCVS)';
+    case PartType.cccs:
+      return 'منبع جریان وابسته به جریان (CCCS)';
+    case PartType.gnd:
+      return 'زمین (GND)';
+  }
+}
+
+String partTypeShortLabel(PartType type) {
+  switch (type) {
+    case PartType.r:
+      return 'مقاومت';
+    case PartType.v:
+      return 'منبع V';
+    case PartType.i:
+      return 'منبع I';
+    case PartType.vcvs:
+      return 'VCVS';
+    case PartType.vccs:
+      return 'VCCS';
+    case PartType.ccvs:
+      return 'CCVS';
+    case PartType.cccs:
+      return 'CCCS';
+    case PartType.gnd:
+      return 'زمین';
+  }
+}
+
+({String title, String message, List<String> involvedIds}) describeCircuitError(
+  Object error,
+) {
+  if (error is NoGround) {
+    return (
+      title: 'گره زمین یافت نشد',
+      message:
+          'حداقل یک المان باید به گره زمین (GND) متصل باشد تا مدار قابل تحلیل شود.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is FloatingNode) {
+    return (
+      title: 'گره شناور (قطع شده)',
+      message:
+          'یک یا چند گره هیچ مسیر الکتریکی به زمین ندارند. اتصال سیم‌ها را بررسی کنید.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is VoltageSourceLoop) {
+    return (
+      title: 'حلقه منابع ولتاژ',
+      message:
+          'حلقه‌ای تنها شامل منابع ولتاژ وجود دارد که می‌تواند باعث تناقض KVL یا جریان نامعین شود.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is CurrentSourceCutset) {
+    return (
+      title: 'برش منابع جریان',
+      message:
+          'بخشی از مدار تنها از طریق منابع جریان به زمین متصل است که باعث نقض یا نامعینی KCL می‌شود.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is SingularCircuit) {
+    return (
+      title: 'ماتریس مدار منفرد است',
+      message:
+          'دستگاه معادلات پاسخ یکتایی ندارد (مقادیر یا ضرایب منابع وابسته را بررسی کنید).',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is FormatException) {
+    return (
+      title: 'خطا در ساختار مدار',
+      message: error.message,
+      involvedIds: const [],
+    );
+  }
+  return (
+    title: 'خطای ناشناخته در تحلیل',
+    message: error.toString(),
+    involvedIds: const [],
+  );
+}

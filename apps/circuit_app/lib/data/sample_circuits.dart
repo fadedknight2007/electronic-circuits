@@ -1,0 +1,293 @@
+import 'package:circuit_core/circuit_core.dart';
+
+class CircuitPreset {
+  const CircuitPreset({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.category,
+    required this.schematic,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String category;
+  final Schematic schematic;
+}
+
+final List<CircuitPreset> sampleCircuits = List.unmodifiable([
+  CircuitPreset(
+    id: 'voltage_divider',
+    title: 'تقسیم‌کننده ولتاژ ساده',
+    description:
+        'یک منبع ولتاژ ۱۲ ولتی متصل به دو مقاومت سری ۲ و ۴ کیلواهم؛ ولتاژ خروجی گره میانی برابر ۸ ولت است.',
+    category: 'پایه',
+    schematic: Schematic(
+      version: 1,
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 2), GridPoint(1, 4)],
+          value: 12,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(3, 1), GridPoint(5, 1)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'R2',
+          type: PartType.r,
+          pins: const [GridPoint(7, 2), GridPoint(7, 4)],
+          value: 4000,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(4, 5)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 2), GridPoint(1, 1), GridPoint(3, 1)],
+        [GridPoint(5, 1), GridPoint(7, 1), GridPoint(7, 2)],
+        [GridPoint(7, 4), GridPoint(7, 5), GridPoint(1, 5), GridPoint(1, 4)],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'multi_node_mixed',
+    title: 'مدار چندگره‌ای (منابع ولتاژ و جریان)',
+    description:
+        'تحلیل هم‌زمان سه گره غیرمرجع با حضور منبع ولتاژ مستقل و منبع جریان مستقل.',
+    category: 'چندگره‌ای',
+    schematic: Schematic(
+      version: 1,
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 2), GridPoint(1, 4)],
+          value: 10,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 1), GridPoint(4, 1)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'R2',
+          type: PartType.r,
+          pins: const [GridPoint(5, 2), GridPoint(5, 4)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'R3',
+          type: PartType.r,
+          pins: const [GridPoint(6, 1), GridPoint(8, 1)],
+          value: 4000,
+        ),
+        SchematicPart(
+          id: 'I1',
+          type: PartType.i,
+          pins: const [GridPoint(9, 4), GridPoint(9, 2)],
+          value: 0.005,
+        ),
+        SchematicPart(
+          id: 'R4',
+          type: PartType.r,
+          pins: const [GridPoint(11, 2), GridPoint(11, 4)],
+          value: 4000,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(5, 5)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 2), GridPoint(1, 1), GridPoint(2, 1)],
+        [GridPoint(4, 1), GridPoint(6, 1)],
+        [GridPoint(5, 1), GridPoint(5, 2)],
+        [GridPoint(8, 1), GridPoint(11, 1), GridPoint(11, 2)],
+        [GridPoint(9, 1), GridPoint(9, 2)],
+        [GridPoint(1, 4), GridPoint(1, 5), GridPoint(11, 5), GridPoint(11, 4)],
+        [GridPoint(5, 4), GridPoint(5, 5)],
+        [GridPoint(9, 4), GridPoint(9, 5)],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'supernode_floating_v',
+    title: 'مدار با ابرگره (منبع ولتاژ شناور)',
+    description:
+        'منبع ولتاژ ۶ ولتی بین دو گره غیرمرجع یک ابرگره تشکیل می‌دهد که با KCL مشترک و معادله قیدی حل می‌شود.',
+    category: 'ابرگره',
+    schematic: Schematic(
+      version: 1,
+      parts: [
+        SchematicPart(
+          id: 'I1',
+          type: PartType.i,
+          pins: const [GridPoint(1, 4), GridPoint(1, 2)],
+          value: 0.007,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(3, 2), GridPoint(3, 4)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(4, 1), GridPoint(6, 1)],
+          value: 6,
+        ),
+        SchematicPart(
+          id: 'R2',
+          type: PartType.r,
+          pins: const [GridPoint(7, 2), GridPoint(7, 4)],
+          value: 4000,
+        ),
+        SchematicPart(
+          id: 'I2',
+          type: PartType.i,
+          pins: const [GridPoint(9, 2), GridPoint(9, 4)],
+          value: 0.001,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(5, 5)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 2), GridPoint(1, 1), GridPoint(4, 1)],
+        [GridPoint(3, 1), GridPoint(3, 2)],
+        [GridPoint(6, 1), GridPoint(9, 1), GridPoint(9, 2)],
+        [GridPoint(7, 1), GridPoint(7, 2)],
+        [GridPoint(1, 4), GridPoint(1, 5), GridPoint(9, 5), GridPoint(9, 4)],
+        [GridPoint(3, 4), GridPoint(3, 5)],
+        [GridPoint(7, 4), GridPoint(7, 5)],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'dependent_vcvs',
+    title: 'منبع وابسته ولتاژ به ولتاژ (VCVS)',
+    description:
+        'مدار شامل منبع ولتاژ وابسته به ولتاژ با بهره ۳ برابر ولتاژ دو سر مقاومت R2.',
+    category: 'منبع وابسته',
+    schematic: Schematic(
+      version: 1,
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 2), GridPoint(1, 4)],
+          value: 6,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 1), GridPoint(4, 1)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'R2',
+          type: PartType.r,
+          pins: const [GridPoint(5, 2), GridPoint(5, 4)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'E1',
+          type: PartType.vcvs,
+          pins: const [GridPoint(8, 2), GridPoint(8, 4)],
+          value: 3,
+          control: SchematicControl.voltage(
+            const [GridPoint(5, 2), GridPoint(5, 4)],
+          ),
+        ),
+        SchematicPart(
+          id: 'R3',
+          type: PartType.r,
+          pins: const [GridPoint(11, 2), GridPoint(11, 4)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(5, 5)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 2), GridPoint(1, 1), GridPoint(2, 1)],
+        [GridPoint(4, 1), GridPoint(5, 1), GridPoint(5, 2)],
+        [GridPoint(1, 4), GridPoint(1, 5), GridPoint(5, 5), GridPoint(5, 4)],
+        [GridPoint(8, 2), GridPoint(8, 1), GridPoint(11, 1), GridPoint(11, 2)],
+        [GridPoint(8, 4), GridPoint(8, 5), GridPoint(11, 5), GridPoint(11, 4)],
+        [GridPoint(5, 5), GridPoint(8, 5)],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'dependent_cccs',
+    title: 'منبع وابسته جریان به جریان (CCCS)',
+    description:
+        'منبع جریان وابسته که ۲ برابر جریان عبوری از مقاومت R1 را به مقاومت بار R3 تزریق می‌کند.',
+    category: 'منبع وابسته',
+    schematic: Schematic(
+      version: 1,
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 2), GridPoint(1, 4)],
+          value: 10,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 1), GridPoint(4, 1)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'R2',
+          type: PartType.r,
+          pins: const [GridPoint(5, 2), GridPoint(5, 4)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'F1',
+          type: PartType.cccs,
+          pins: const [GridPoint(8, 4), GridPoint(8, 2)],
+          value: 2,
+          control: SchematicControl.current('R1'),
+        ),
+        SchematicPart(
+          id: 'R3',
+          type: PartType.r,
+          pins: const [GridPoint(11, 2), GridPoint(11, 4)],
+          value: 500,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(5, 5)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 2), GridPoint(1, 1), GridPoint(2, 1)],
+        [GridPoint(4, 1), GridPoint(5, 1), GridPoint(5, 2)],
+        [GridPoint(1, 4), GridPoint(1, 5), GridPoint(11, 5), GridPoint(11, 4)],
+        [GridPoint(5, 4), GridPoint(5, 5)],
+        [GridPoint(8, 4), GridPoint(8, 5)],
+        [GridPoint(8, 2), GridPoint(8, 1), GridPoint(11, 1), GridPoint(11, 2)],
+      ],
+    ),
+  ),
+]);

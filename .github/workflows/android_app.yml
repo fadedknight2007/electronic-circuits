@@ -1,0 +1,63 @@
+name: Circuit App Android CI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'packages/circuit_core/**'
+      - 'apps/circuit_app/**'
+      - '.github/workflows/android_app.yml'
+  pull_request:
+    paths:
+      - 'packages/circuit_core/**'
+      - 'apps/circuit_app/**'
+      - '.github/workflows/android_app.yml'
+
+jobs:
+  test-and-build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Install circuit_core dependencies and run tests
+        working-directory: packages/circuit_core
+        run: |
+          dart pub get
+          dart test
+
+      - name: Install circuit_app dependencies
+        working-directory: apps/circuit_app
+        run: flutter pub get
+
+      - name: Analyze circuit_app
+        working-directory: apps/circuit_app
+        run: flutter analyze
+
+      - name: Run circuit_app tests
+        working-directory: apps/circuit_app
+        run: flutter test
+
+      - name: Build Android Release APK (arm64)
+        working-directory: apps/circuit_app
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: circuit-app-arm64-release-apk
+          path: apps/circuit_app/build/app/outputs/flutter-apk/app-release.apk
