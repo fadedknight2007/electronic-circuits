@@ -1,0 +1,44 @@
+﻿name: Android Native Build Spike
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'spikes/native_build/**'
+      - '.github/workflows/android_spike.yml'
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spikes/native_build
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Debug APK
+        run: flutter build apk --debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-build-spike-apk
+          path: spikes/native_build/build/app/outputs/flutter-apk/app-debug.apk
