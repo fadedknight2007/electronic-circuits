@@ -3,3 +3,10 @@
 .packages
 *.jks
 key.properties
+ml/vision_detector/data/
+ml/vision_detector/data_5k/
+ml/vision_detector/.third_party/
+ml/vision_detector/runs/
+ml/vision_detector/artifacts/
+ml/vision_detector/**/__pycache__/
+ml/vision_detector/.pytest_cache/
