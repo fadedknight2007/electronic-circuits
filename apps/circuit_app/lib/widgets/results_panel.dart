@@ -17,6 +17,8 @@ class ResultsPanel extends StatelessWidget {
     this.onPartTap,
     this.onNodeTap,
     this.onManageQueries,
+    this.onOpenWhatIf,
+    this.whatIfDisabledReason,
   });
 
   final CircuitAnalysisResult analysis;
@@ -26,6 +28,8 @@ class ResultsPanel extends StatelessWidget {
   final ValueChanged<String>? onPartTap;
   final ValueChanged<String>? onNodeTap;
   final VoidCallback? onManageQueries;
+  final VoidCallback? onOpenWhatIf;
+  final String? whatIfDisabledReason;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +44,11 @@ class ResultsPanel extends StatelessWidget {
 
     final showSecondaryMissingControl = analysis.missingValueIds.isNotEmpty &&
         analysis.missingControlIds.isNotEmpty;
-    if (!analysis.isValid && !hasQueries && onManageQueries == null) {
+    if (!analysis.isValid &&
+        !hasQueries &&
+        onManageQueries == null &&
+        onOpenWhatIf == null &&
+        whatIfDisabledReason == null) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: ErrorBanner(
@@ -71,6 +79,16 @@ class ResultsPanel extends StatelessWidget {
             secondaryIds: showSecondaryMissingControl
                 ? analysis.missingControlIds
                 : const [],
+          ),
+          const SizedBox(height: 14),
+        ],
+        if (!analysis.isValid &&
+            (onOpenWhatIf != null || whatIfDisabledReason != null)) ...[
+          _WhatIfEntryCard(
+            onPressed: null,
+            disabledReason: whatIfDisabledReason ??
+                analysis.errorTitle ??
+                'مدار پایه قابل حل نیست.',
           ),
           const SizedBox(height: 14),
         ],
@@ -215,6 +233,14 @@ class ResultsPanel extends StatelessWidget {
                   color: colorScheme.onSurfaceVariant,
                 ),
           ),
+          if (onOpenWhatIf != null || whatIfDisabledReason != null) ...[
+            const SizedBox(height: 14),
+            _WhatIfEntryCard(
+              onPressed: onOpenWhatIf,
+              disabledReason:
+                  onOpenWhatIf == null ? whatIfDisabledReason : null,
+            ),
+          ],
         ],
       ],
     );
@@ -790,6 +816,90 @@ class _NodeVoltageChip extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _WhatIfEntryCard extends StatelessWidget {
+  const _WhatIfEntryCard({
+    required this.onPressed,
+    this.disabledReason,
+  });
+
+  final VoidCallback? onPressed;
+  final String? disabledReason;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: enabled
+            ? colorScheme.secondaryContainer.withValues(alpha: 0.4)
+            : colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: enabled
+              ? colorScheme.secondary.withValues(alpha: 0.3)
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.compare_arrows_rounded,
+                size: 18,
+                color: enabled
+                    ? colorScheme.secondary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'تحلیل حساسیت و چه می‌شود اگر؟',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: enabled
+                        ? colorScheme.onSurface
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: onPressed,
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: const Text(
+                  'مقایسه (قبل و بعد)',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (!enabled && disabledReason != null) ...[
+            const SizedBox(height: 5),
+            Text(
+              'غیرفعال: $disabledReason',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: colorScheme.error,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

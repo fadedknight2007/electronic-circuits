@@ -14,6 +14,7 @@ import '../widgets/part_inspector_dialog.dart';
 import '../widgets/query_manager_sheet.dart';
 import '../widgets/results_panel.dart';
 import '../widgets/schematic_canvas.dart';
+import '../widgets/what_if_sheet.dart';
 
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key});
@@ -348,6 +349,34 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _showSnack('مدار از JSON بارگذاری و تحلیل شد.');
   }
 
+  bool get _canOpenWhatIf =>
+      _analysis.isValid &&
+      _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
+
+  String? get _whatIfDisabledReason {
+    if (!_analysis.isValid) {
+      return _analysis.errorTitle ?? 'مدار پایه قابل حل نیست.';
+    }
+    if (!_schematic.parts.any((p) => p.type != PartType.gnd && p.value != null)) {
+      return 'هیچ المان عددی برای مقایسه وجود ندارد.';
+    }
+    return null;
+  }
+
+  Future<void> _openWhatIf() async {
+    if (!_canOpenWhatIf) return;
+    final baselineSchematic = _schematic;
+    final baselineAnalysis = _analysis;
+    final updated = await showWhatIfComparison(
+      context,
+      baselineSchematic: baselineSchematic,
+      baselineAnalysis: baselineAnalysis,
+    );
+    if (!mounted || updated == null) return;
+    _applySchematic(updated);
+    _showSnack('تغییرات مقایسه به مدار اعمال شد.');
+  }
+
   Future<void> _openQueryManager() async {
     await showQueryManagerSheet(
       context,
@@ -435,9 +464,29 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       );
                     } else if (value == 'json_io') {
                       _openJsonIo();
+                    } else if (value == 'what_if') {
+                      _openWhatIf();
                     }
                   },
                   itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'what_if',
+                      enabled: _canOpenWhatIf,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.compare_arrows_rounded, size: 20),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              _canOpenWhatIf
+                                  ? 'مقایسه (قبل و بعد)'
+                                  : 'مقایسه (قبل و بعد) — ${_whatIfDisabledReason ?? ''}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     PopupMenuItem<String>(
                       value: 'toggle_arrows',
                       child: Row(
@@ -520,6 +569,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                         ),
                 ),
                 const SizedBox(width: 6),
+                IconButton(
+                  tooltip: _canOpenWhatIf
+                      ? 'مقایسه (قبل و بعد) — چه می‌شود اگر؟'
+                      : 'مقایسه غیرفعال: ${_whatIfDisabledReason ?? ''}',
+                  icon: const Icon(Icons.compare_arrows_rounded),
+                  onPressed: _canOpenWhatIf ? _openWhatIf : null,
+                ),
                 IconButton(
                   tooltip: 'ورود / خروج JSON',
                   icon: const Icon(Icons.data_object_rounded),
@@ -726,6 +782,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   onPartTap: _handlePartSelected,
                   onNodeTap: _handleNodeSelected,
                   onManageQueries: _openQueryManager,
+                  onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+                  whatIfDisabledReason: _whatIfDisabledReason,
                 ),
                 ExplanationPanel(
                   analysis: _analysis,
@@ -801,6 +859,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   onPartTap: _handlePartSelected,
                   onNodeTap: _handleNodeSelected,
                   onManageQueries: _openQueryManager,
+                  onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+                  whatIfDisabledReason: _whatIfDisabledReason,
                 ),
                 ExplanationPanel(
                   analysis: _analysis,
