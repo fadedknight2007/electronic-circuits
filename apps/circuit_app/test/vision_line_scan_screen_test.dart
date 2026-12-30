@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:circuit_app/screens/vision_line_scan_screen.dart';
 import 'package:circuit_app/services/vision_line_extractor.dart';
 import 'package:circuit_app/utils/typography.dart';
+import 'package:circuit_app/widgets/vision_crop_editor.dart';
 import 'package:circuit_vision/circuit_vision.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -407,6 +408,212 @@ void main() {
         debugExtractor.lastTuning.bridgeGapRatio,
         equals(VisionLineTuning.defaults.bridgeGapRatio),
       );
+    },
+  );
+
+  testWidgets(
+    'VisionCropEditor has >=48dp corner/edge hit targets, clamps drag bounds, and stays clean at 360x740',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var currentCrop = VisionCropRect.full;
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: VisionCropEditor(
+                  previewBytes: _kTinyPng,
+                  previewWidth: 400,
+                  previewHeight: 300,
+                  quarterTurns: 0,
+                  cropRect: currentCrop,
+                  onCropChanged: (next) => currentCrop = next,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      Future<void> rebuildWithCrop() async {
+        await tester.pumpWidget(
+          _wrapApp(
+            Scaffold(
+              body: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: VisionCropEditor(
+                    previewBytes: _kTinyPng,
+                    previewWidth: 400,
+                    previewHeight: 300,
+                    quarterTurns: 0,
+                    cropRect: currentCrop,
+                    onCropChanged: (next) => currentCrop = next,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final imgRect = tester.getRect(
+        find.byKey(const Key('vision_crop_rotated_box')),
+      );
+
+      // Start 20 px outside top-left corner (within 48x48 dp hit target).
+      final cornerHit = imgRect.topLeft + const Offset(-20, -20);
+      await tester.dragFrom(cornerHit, const Offset(60, 50));
+      await rebuildWithCrop();
+      expect(currentCrop.left, greaterThan(0.05));
+      expect(currentCrop.top, greaterThan(0.05));
+      expect(currentCrop.right, equals(1.0));
+      expect(currentCrop.bottom, equals(1.0));
+
+      // Drag far beyond right/bottom to verify clamping to [0..1] and >= 0.08 min size.
+      final updatedImgRect = tester.getRect(
+        find.byKey(const Key('vision_crop_rotated_box')),
+      );
+      final tlNow = Offset(
+        updatedImgRect.left + currentCrop.left * updatedImgRect.width,
+        updatedImgRect.top + currentCrop.top * updatedImgRect.height,
+      );
+      await tester.dragFrom(tlNow, const Offset(500, 500));
+      await rebuildWithCrop();
+      expect(currentCrop.left, lessThanOrEqualTo(1.0 - 0.08 + 1e-6));
+      expect(currentCrop.top, lessThanOrEqualTo(1.0 - 0.08 + 1e-6));
+      expect(currentCrop.width, greaterThanOrEqualTo(0.08 - 1e-6));
+      expect(currentCrop.height, greaterThanOrEqualTo(0.08 - 1e-6));
+
+      // Reset to full and drag 20 px above the top-edge midpoint (within 48x48 dp).
+      currentCrop = VisionCropRect.full;
+      await rebuildWithCrop();
+      final topMidHit = Offset(imgRect.center.dx, imgRect.top - 20);
+      await tester.dragFrom(topMidHit, const Offset(0, 40));
+      await rebuildWithCrop();
+      expect(currentCrop.top, greaterThan(0.05));
+      expect(currentCrop.left, equals(0.0));
+      expect(currentCrop.right, equals(1.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'VisionCropEditor zoom buttons scale image accurately and map normalized crop across quarterTurns',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var currentCrop = VisionCropRect.full;
+      var quarterTurns = 0;
+
+      Widget buildEditor() => _wrapApp(
+        Scaffold(
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: VisionCropEditor(
+                previewBytes: _kTinyPng,
+                previewWidth: 400,
+                previewHeight: 300,
+                quarterTurns: quarterTurns,
+                cropRect: currentCrop,
+                onCropChanged: (next) => currentCrop = next,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildEditor());
+      await tester.pumpAndSettle();
+
+      final baseSize = tester.getSize(
+        find.byKey(const Key('vision_crop_rotated_box')),
+      );
+      expect(find.text('1.0×'), findsOneWidget);
+
+      // Zoom in twice: 1.0 -> 1.5 -> 2.0.
+      await tester.tap(find.byKey(const Key('vision_crop_zoom_in_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('vision_crop_zoom_in_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('2.0×'), findsOneWidget);
+
+      final zoomedSize = tester.getSize(
+        find.byKey(const Key('vision_crop_rotated_box')),
+      );
+      expect(zoomedSize.width, closeTo(baseSize.width * 2.0, 0.5));
+      expect(zoomedSize.height, closeTo(baseSize.height * 2.0, 0.5));
+      expect(tester.takeException(), isNull);
+
+      // Zoom out once -> 1.5x, then reset view -> 1.0x.
+      await tester.tap(find.byKey(const Key('vision_crop_zoom_out_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('1.5×'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('vision_crop_reset_view_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('1.0×'), findsOneWidget);
+
+      // Rotate 90° CW, zoom to 2.0x, and drag an interior crop box corner.
+      quarterTurns = 1;
+      currentCrop = const VisionCropRect(
+        left: 0.25,
+        top: 0.25,
+        right: 0.75,
+        bottom: 0.75,
+      );
+      await tester.pumpWidget(buildEditor());
+      await tester.pumpAndSettle();
+
+      // Portrait ratio after 90° CW turn (300x400 -> height > width).
+      final rotBase = tester.getSize(
+        find.byKey(const Key('vision_crop_rotated_box')),
+      );
+      expect(rotBase.height, greaterThan(rotBase.width));
+
+      await tester.tap(find.byKey(const Key('vision_crop_zoom_in_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('vision_crop_zoom_in_button')));
+      await tester.pumpAndSettle();
+
+      final rotZoomRect = tester.getRect(
+        find.byKey(const Key('vision_crop_rotated_box')),
+      );
+      final tlScreen = Offset(
+        rotZoomRect.left + currentCrop.left * rotZoomRect.width,
+        rotZoomRect.top + currentCrop.top * rotZoomRect.height,
+      );
+
+      // Drag top-left handle by (+40, +50) screen pixels while zoomed at 2.0x.
+      // Because handle dragging uses scaled image dimensions, normalized delta
+      // must match (40 / rotZoomRect.width, 50 / rotZoomRect.height).
+      final gesture = await tester.startGesture(tlScreen);
+      await gesture.moveBy(const Offset(40, 50));
+      await gesture.up();
+      await tester.pumpWidget(buildEditor());
+      await tester.pumpAndSettle();
+
+      expect(
+        currentCrop.left,
+        closeTo(0.25 + 40.0 / rotZoomRect.width, 0.01),
+      );
+      expect(
+        currentCrop.top,
+        closeTo(0.25 + 50.0 / rotZoomRect.height, 0.01),
+      );
+      expect(currentCrop.right, closeTo(0.75, 1e-6));
+      expect(currentCrop.bottom, closeTo(0.75, 1e-6));
+      expect(tester.takeException(), isNull);
     },
   );
 }
