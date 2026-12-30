@@ -24,7 +24,7 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
         'یک منبع ولتاژ ۱۲ ولتی متصل به دو مقاومت سری ۲ و ۴ کیلواهم؛ ولتاژ خروجی گره میانی برابر ۸ ولت است.',
     category: 'پایه',
     schematic: Schematic(
-      version: 1,
+      version: 2,
       parts: [
         SchematicPart(
           id: 'V1',
@@ -58,13 +58,81 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
     ),
   ),
   CircuitPreset(
+    id: 'thevenin_divider',
+    title: 'معادل تونن و نورتون (با بار RL)',
+    description:
+        'مقاومت بار RL برای محاسبه معادل تونن و نورتون حذف می‌شود (Vth = 6 V, Isc = 5 mA, Rth = 1.2 kΩ).',
+    category: 'تونن/نورتون',
+    schematic: Schematic(
+      version: 2,
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 2), GridPoint(1, 4)],
+          value: 10,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 1), GridPoint(4, 1)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'R2',
+          type: PartType.r,
+          pins: const [GridPoint(6, 2), GridPoint(6, 4)],
+          value: 3000,
+        ),
+        SchematicPart(
+          id: 'RL',
+          type: PartType.r,
+          pins: const [GridPoint(9, 2), GridPoint(9, 4)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(6, 5)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 2), GridPoint(1, 1), GridPoint(2, 1)],
+        [GridPoint(4, 1), GridPoint(9, 1), GridPoint(9, 2)],
+        [GridPoint(6, 1), GridPoint(6, 2)],
+        [GridPoint(1, 4), GridPoint(1, 5), GridPoint(9, 5), GridPoint(9, 4)],
+        [GridPoint(6, 4), GridPoint(6, 5)],
+      ],
+      queries: [
+        SchematicVoltageQuery([
+          PinRef(part: 'RL', pin: 'a'),
+          PinRef(part: 'G1', pin: 'g'),
+        ]),
+        SchematicTheveninQuery(
+          [
+            PinRef(part: 'RL', pin: 'a'),
+            PinRef(part: 'G1', pin: 'g'),
+          ],
+          exclude: const ['RL'],
+        ),
+        SchematicNortonQuery(
+          [
+            PinRef(part: 'RL', pin: 'a'),
+            PinRef(part: 'G1', pin: 'g'),
+          ],
+          exclude: const ['RL'],
+        ),
+      ],
+    ),
+  ),
+  CircuitPreset(
     id: 'multi_node_mixed',
     title: 'مدار چندگره‌ای (منابع ولتاژ و جریان)',
     description:
         'تحلیل هم‌زمان سه گره غیرمرجع با حضور منبع ولتاژ مستقل و منبع جریان مستقل.',
     category: 'چندگره‌ای',
     schematic: Schematic(
-      version: 1,
+      version: 2,
       parts: [
         SchematicPart(
           id: 'V1',
@@ -127,7 +195,7 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
         'منبع ولتاژ ۶ ولتی بین دو گره غیرمرجع یک ابرگره تشکیل می‌دهد که با KCL مشترک و معادله قیدی حل می‌شود.',
     category: 'ابرگره',
     schematic: Schematic(
-      version: 1,
+      version: 2,
       parts: [
         SchematicPart(
           id: 'I1',
@@ -183,7 +251,7 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
         'مدار شامل منبع ولتاژ وابسته به ولتاژ با بهره ۳ برابر ولتاژ دو سر مقاومت R2.',
     category: 'منبع وابسته',
     schematic: Schematic(
-      version: 1,
+      version: 2,
       parts: [
         SchematicPart(
           id: 'V1',
@@ -208,9 +276,10 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
           type: PartType.vcvs,
           pins: const [GridPoint(8, 2), GridPoint(8, 4)],
           value: 3,
-          control: SchematicControl.voltage(
-            const [GridPoint(5, 2), GridPoint(5, 4)],
-          ),
+          control: SchematicControl.voltage([
+            PinRef(part: 'R2', pin: 'a'),
+            PinRef(part: 'R2', pin: 'b'),
+          ]),
         ),
         SchematicPart(
           id: 'R3',
@@ -241,7 +310,7 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
         'منبع جریان وابسته که ۲ برابر جریان عبوری از مقاومت R1 را به مقاومت بار R3 تزریق می‌کند.',
     category: 'منبع وابسته',
     schematic: Schematic(
-      version: 1,
+      version: 2,
       parts: [
         SchematicPart(
           id: 'V1',

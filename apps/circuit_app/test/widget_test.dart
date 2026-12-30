@@ -22,8 +22,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('انتخاب گره مرجع (زمین)'), findsOneWidget);
 
-    // Switch preset to supernode
-    await tester.tap(find.text('مدار با ابرگره (منبع ولتاژ شناور)'));
+    // Switch preset to supernode (scroll horizontal strip if needed)
+    final supernodeChip = find.text('مدار با ابرگره (منبع ولتاژ شناور)');
+    await tester.ensureVisible(supernodeChip);
+    await tester.pumpAndSettle();
+    await tester.tap(supernodeChip);
     await tester.pumpAndSettle();
     expect(find.text('شناسایی ابرگره'), findsOneWidget);
   });
@@ -56,5 +59,25 @@ void main() {
     await tester.tap(find.byTooltip('ورود / خروج JSON').first);
     await tester.pumpAndSettle();
     expect(find.text('ورود و خروج JSON مدار'), findsOneWidget);
+  });
+
+  testWidgets('Thevenin preset displays Vth, Isc, and Rth cards',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const CircuitApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('معادل تونن و نورتون (با بار RL)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('معادل تونن (Thevenin)'), findsOneWidget);
+    expect(find.text('معادل نورتون (Norton)'), findsOneWidget);
+    expect(find.text('Vth = 6 V'), findsOneWidget);
+    expect(find.text('Isc = 5 mA'), findsNWidgets(2));
+    expect(find.text('Rth = 1.2 kΩ'), findsNWidgets(2));
   });
 }

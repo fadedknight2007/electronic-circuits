@@ -66,7 +66,7 @@ void main() {
   group('DC solver acceptance tests', () {
     test('#1 voltage divider', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 10),
@@ -84,7 +84,7 @@ void main() {
 
     test('#2 current source and resistor', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('I1', ElementType.i, '0', '1', 2),
@@ -99,7 +99,7 @@ void main() {
 
     test('#3 divider driving VCVS', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 10),
@@ -125,7 +125,7 @@ void main() {
 
     test('#4 CCCS driven by resistor current', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 10),
@@ -149,7 +149,7 @@ void main() {
 
     test('#5 floating voltage source with current source', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('I1', ElementType.i, '0', '1', 2),
@@ -167,7 +167,7 @@ void main() {
 
     test('#6 CCVS driving VCCS', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 10),
@@ -200,7 +200,7 @@ void main() {
 
     test('supports non-"0" ground node name', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: 'GND',
         elements: [
           _el('V1', ElementType.v, 'in', 'GND', 12),
@@ -220,7 +220,7 @@ void main() {
   group('DC solver errors', () {
     test('throws NoGround when no element touches ground', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: 'GND',
         elements: [
           _el('V1', ElementType.v, 'a', 'b', 5),
@@ -240,7 +240,7 @@ void main() {
 
     test('throws FloatingNode for disconnected component', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 5),
@@ -263,7 +263,7 @@ void main() {
 
     test('throws VoltageSourceLoop for loop of V, VCVS, CCVS', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 10),
@@ -303,7 +303,7 @@ void main() {
         'throws CurrentSourceCutset when removing current sources isolates a node',
         () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('I1', ElementType.i, '0', '1', 2),
@@ -325,7 +325,7 @@ void main() {
 
     test('throws SingularCircuit when relative pivot falls below 1e-12', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 10),
@@ -356,7 +356,7 @@ void main() {
     test('checks validation errors in the specified order', () {
       // NoGround precedes FloatingNode and VoltageSourceLoop.
       final noGroundAndLoop = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '2', 5),
@@ -367,7 +367,7 @@ void main() {
 
       // FloatingNode precedes VoltageSourceLoop and CurrentSourceCutset.
       final floatingAndLoop = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('I1', ElementType.i, '0', '1', 1),
@@ -379,7 +379,7 @@ void main() {
 
       // VoltageSourceLoop precedes CurrentSourceCutset.
       final loopAndCutset = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '0', 5),

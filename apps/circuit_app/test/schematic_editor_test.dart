@@ -124,4 +124,76 @@ void main() {
     expect(vccs.part.id, isNot(equals('GND1')));
     expect(vccs.part.id, 'G1');
   });
+
+  test('null part values surface MissingValue listing all missing parts', () {
+    var s = SchematicEditor.empty();
+    s = SchematicEditor.addPart(
+      s,
+      type: PartType.v,
+      pins: const [GridPoint(0, 0), GridPoint(0, 2)],
+      allowNullValue: true,
+    ).schematic;
+    s = SchematicEditor.addPart(
+      s,
+      type: PartType.r,
+      pins: const [GridPoint(0, 0), GridPoint(2, 0)],
+      allowNullValue: true,
+    ).schematic;
+    s = SchematicEditor.addPart(
+      s,
+      type: PartType.gnd,
+      pins: const [GridPoint(0, 2)],
+    ).schematic;
+
+    final result = CircuitAnalysisResult.analyze(s);
+    expect(result.isValid, isFalse);
+    expect(result.involvedIds, equals(['V1', 'R1']));
+    expect(result.errorTitle, 'مقدار المان‌ها وارد نشده است');
+  });
+
+  test('analyzeDeletion and removePartCascade clean up controls and queries', () {
+    final s = Schematic(
+      version: 2,
+      parts: [
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(0, 0), GridPoint(2, 0)],
+          value: 100,
+        ),
+        SchematicPart(
+          id: 'E1',
+          type: PartType.vcvs,
+          pins: const [GridPoint(4, 0), GridPoint(4, 2)],
+          value: 2,
+          control: SchematicControl.voltage([
+            PinRef(part: 'R1', pin: 'a'),
+            PinRef(part: 'R1', pin: 'b'),
+          ]),
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(0, 2)],
+        ),
+      ],
+      wires: const [],
+      queries: [
+        SchematicVoltageQuery([
+          PinRef(part: 'R1', pin: 'b'),
+          PinRef(part: 'G1', pin: 'g'),
+        ]),
+        SchematicCurrentQuery('R1'),
+      ],
+    );
+
+    final impact = SchematicEditor.analyzeDeletion(s, 'R1');
+    expect(impact.hasReferences, isTrue);
+    expect(impact.dependentPartIds, equals(['E1']));
+    expect(impact.affectedQueries.length, 2);
+
+    final cleaned = SchematicEditor.removePartCascade(s, 'R1');
+    expect(cleaned.parts.map((p) => p.id).toList(), equals(['G1']));
+    expect(cleaned.queries, isEmpty);
+  });
 }

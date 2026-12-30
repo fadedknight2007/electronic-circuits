@@ -82,7 +82,8 @@ String formatPartUnit(PartType type) {
 }
 
 String formatPartValue(PartType type, double? value) {
-  if (value == null || type == PartType.gnd) return '';
+  if (type == PartType.gnd) return '';
+  if (value == null) return '?';
   switch (type) {
     case PartType.r:
       return formatResistance(value);
@@ -277,9 +278,51 @@ String partTypeShortLabel(PartType type) {
   }
 }
 
+String formatPinRef(PinRef ref) => '${ref.part}.${ref.pin}';
+
+String formatVoltageControlSummary(List<PinRef> refs) {
+  if (refs.length == 2 && refs[0].part == refs[1].part) {
+    return 'V(${refs[0].part}.${refs[0].pin}−${refs[1].pin})';
+  }
+  return 'V(${refs.map(formatPinRef).join('−')})';
+}
+
+String formatSchematicQuery(SchematicQuery query) {
+  switch (query) {
+    case SchematicVoltageQuery(:final between):
+      return 'ولتاژ V(${formatPinRef(between[0])}, ${formatPinRef(between[1])})';
+    case SchematicCurrentQuery(:final element):
+      return 'جریان I($element)';
+    case SchematicPowerQuery(:final element):
+      return 'توان P($element)';
+    case SchematicTheveninQuery(:final port, :final exclude):
+      final ex = exclude.isEmpty ? '' : ' [حذف: ${exclude.join(', ')}]';
+      return 'تونن (${formatPinRef(port[0])}, ${formatPinRef(port[1])})$ex';
+    case SchematicNortonQuery(:final port, :final exclude):
+      final ex = exclude.isEmpty ? '' : ' [حذف: ${exclude.join(', ')}]';
+      return 'نورتون (${formatPinRef(port[0])}, ${formatPinRef(port[1])})$ex';
+  }
+}
+
 ({String title, String message, List<String> involvedIds}) describeCircuitError(
   Object error,
 ) {
+  if (error is MissingValue) {
+    return (
+      title: 'مقدار المان‌ها وارد نشده است',
+      message:
+          'برای تبدیل به نت‌لیست و حل مدار، مقدار عددی تمام المان‌های مشخص‌شده را وارد کنید.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is NoEquivalent) {
+    return (
+      title: 'معادل تونن/نورتون وجود ندارد',
+      message:
+          'برای پورت انتخاب‌شده، نه معادل تونن (Vth) و نه معادل نورتون (Isc) تعریف‌پذیر نیست.',
+      involvedIds: error.involvedIds,
+    );
+  }
   if (error is NoGround) {
     return (
       title: 'گره زمین یافت نشد',

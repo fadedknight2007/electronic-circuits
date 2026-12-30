@@ -330,7 +330,7 @@ Netlist _randomNetlist(Random rng) {
     }
   }
 
-  return Netlist(version: 1, ground: ground, elements: elements);
+  return Netlist(version: 2, ground: ground, elements: elements);
 }
 
 void main() {
@@ -338,7 +338,7 @@ void main() {
     test('#1 voltage divider', () {
       _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -352,7 +352,7 @@ void main() {
     test('#2 current source and resistor', () {
       _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('I1', ElementType.i, '0', '1', 2),
@@ -365,7 +365,7 @@ void main() {
     test('#3 divider driving VCVS', () {
       _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -388,7 +388,7 @@ void main() {
     test('#4 CCCS driven by resistor current', () {
       _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -410,7 +410,7 @@ void main() {
     test('#5 supernode step kinds and consistency', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('I1', ElementType.i, '0', '1', 2),
@@ -440,7 +440,7 @@ void main() {
     test('#6 CCVS driving VCCS', () {
       _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -472,7 +472,7 @@ void main() {
     test('supernode containing ground', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: 'GND',
           elements: [
             _el('V1', ElementType.v, '1', 'GND', 10),
@@ -495,7 +495,7 @@ void main() {
     test('two V sources in series away from ground', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('I1', ElementType.i, '0', '1', 2),
@@ -516,7 +516,7 @@ void main() {
     test('resistor inside a supernode is omitted from KCL', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('I1', ElementType.i, '0', '1', 2),
@@ -536,7 +536,7 @@ void main() {
     test('CCVS controlled by a V source current', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -562,7 +562,7 @@ void main() {
     test('CCCS controlled by a VCCS', () {
       _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -593,7 +593,7 @@ void main() {
     test('CCCS cycle adds UnknownCurrent and defining equation', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '1', '0', 10),
@@ -629,7 +629,7 @@ void main() {
     test('orders nodes numerically then by name', () {
       final explanation = _verifyExplanation(
         Netlist(
-          version: 1,
+          version: 2,
           ground: '0',
           elements: [
             _el('V1', ElementType.v, '10', '0', 10),
@@ -649,7 +649,7 @@ void main() {
 
     test('forwards solver errors from explain', () {
       final netlist = Netlist(
-        version: 1,
+        version: 2,
         ground: '0',
         elements: [
           _el('V1', ElementType.v, '1', '2', 5),

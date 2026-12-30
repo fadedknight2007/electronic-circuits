@@ -2,11 +2,16 @@ import 'package:circuit_core/circuit_core.dart';
 
 import '../utils/equation_formatter.dart';
 
-/// Holds the result of converting, solving, and explaining a [Schematic].
+/// Holds the result of converting, solving, explaining, and answering queries
+/// for a v2 [Schematic].
 class CircuitAnalysisResult {
   const CircuitAnalysisResult._({
     this.conversion,
     this.explanation,
+    this.queryAnswers = const [],
+    this.queryErrorTitle,
+    this.queryErrorMessage,
+    this.queryErrorIds = const [],
     this.errorTitle,
     this.errorMessage,
     this.involvedIds = const [],
@@ -20,13 +25,9 @@ class CircuitAnalysisResult {
       );
     }
 
+    final ConversionResult conversion;
     try {
-      final conversion = toNetlist(schematic);
-      final explanation = explain(conversion.netlist);
-      return CircuitAnalysisResult._(
-        conversion: conversion,
-        explanation: explanation,
-      );
+      conversion = toNetlist(schematic);
     } catch (error) {
       final info = describeCircuitError(error);
       return CircuitAnalysisResult._(
@@ -35,10 +36,56 @@ class CircuitAnalysisResult {
         involvedIds: info.involvedIds,
       );
     }
+
+    Explanation? explanation;
+    String? errorTitle;
+    String? errorMessage;
+    List<String> involvedIds = const [];
+
+    try {
+      explanation = explain(conversion.netlist);
+    } catch (error) {
+      final info = describeCircuitError(error);
+      errorTitle = info.title;
+      errorMessage = info.message;
+      involvedIds = info.involvedIds;
+    }
+
+    var queryAnswers = const <QueryAnswer>[];
+    String? queryErrorTitle;
+    String? queryErrorMessage;
+    List<String> queryErrorIds = const [];
+
+    if (conversion.netlist.queries.isNotEmpty) {
+      try {
+        queryAnswers = answer(conversion.netlist);
+      } catch (error) {
+        final info = describeCircuitError(error);
+        queryErrorTitle = info.title;
+        queryErrorMessage = info.message;
+        queryErrorIds = info.involvedIds;
+      }
+    }
+
+    return CircuitAnalysisResult._(
+      conversion: conversion,
+      explanation: explanation,
+      queryAnswers: queryAnswers,
+      queryErrorTitle: queryErrorTitle,
+      queryErrorMessage: queryErrorMessage,
+      queryErrorIds: queryErrorIds,
+      errorTitle: errorTitle,
+      errorMessage: errorMessage,
+      involvedIds: involvedIds,
+    );
   }
 
   final ConversionResult? conversion;
   final Explanation? explanation;
+  final List<QueryAnswer> queryAnswers;
+  final String? queryErrorTitle;
+  final String? queryErrorMessage;
+  final List<String> queryErrorIds;
   final String? errorTitle;
   final String? errorMessage;
   final List<String> involvedIds;

@@ -24,7 +24,7 @@ void main() {
   group('Schematic to Netlist acceptance tests', () {
     test('#1 voltage divider with T-junction GND solves to v2 = 6', () {
       final schematic = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
           _part('R1', PartType.r, [_pt(0, 0), _pt(4, 0)], value: 2000),
@@ -56,7 +56,7 @@ void main() {
     test('#2 crossing wires without shared vertex remain two separate nets',
         () {
       final schematic = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('R1', PartType.r, [_pt(0, 2), _pt(2, 0)], value: 100),
           _part('R2', PartType.r, [_pt(4, 2), _pt(2, 4)], value: 200),
@@ -78,7 +78,7 @@ void main() {
 
     test('#3 crossing wires with vertex [2,2] on one wire form one net', () {
       final schematic = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('R1', PartType.r, [_pt(0, 2), _pt(2, 0)], value: 100),
           _part('R2', PartType.r, [_pt(4, 2), _pt(2, 4)], value: 200),
@@ -99,7 +99,7 @@ void main() {
 
     test('#4 two GND parts in different places both map to "0"', () {
       final schematic = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
           _part('R1', PartType.r, [_pt(0, 0), _pt(4, 0)], value: 2000),
@@ -118,10 +118,10 @@ void main() {
       expect(solve(result.netlist).nodeVoltages['2'], closeTo(6.0, tol));
     });
 
-    test('#5 VCVS point control resolves node names; empty grid point fails',
+    test('#5 VCVS pin-ref control resolves node names; v1 empty point fails',
         () {
       final valid = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
           _part('R1', PartType.r, [_pt(0, 0), _pt(4, 0)], value: 1000),
@@ -131,7 +131,10 @@ void main() {
             PartType.vcvs,
             [_pt(8, 0), _pt(8, 4)],
             value: 2,
-            control: SchematicControl.voltage([_pt(4, 0), _pt(4, 4)]),
+            control: SchematicControl.voltage([
+              PinRef(part: 'R2', pin: 'a'),
+              PinRef(part: 'R2', pin: 'b'),
+            ]),
           ),
           _part('R3', PartType.r, [_pt(8, 0), _pt(8, 4)], value: 1000),
           _part('GND1', PartType.gnd, [_pt(0, 4)]),
@@ -146,24 +149,44 @@ void main() {
       expect(e1.control, equals(Control.voltage(['2', '0'])));
       expect(solve(result.netlist).nodeVoltages['3'], closeTo(10.0, tol));
 
-      final invalid = Schematic(
-        version: 1,
-        parts: [
-          _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
-          _part(
-            'E1',
-            PartType.vcvs,
-            [_pt(8, 0), _pt(8, 4)],
-            value: 2,
-            control: SchematicControl.voltage([_pt(99, 99), _pt(0, 4)]),
-          ),
-          _part('GND1', PartType.gnd, [_pt(0, 4)]),
-        ],
-        wires: const [],
-      );
-
       expect(
-        () => toNetlist(invalid),
+        () => Schematic.fromJson({
+          'version': 1,
+          'parts': [
+            {
+              'id': 'V1',
+              'type': 'V',
+              'pins': [
+                [0, 0],
+                [0, 4],
+              ],
+              'value': 10,
+            },
+            {
+              'id': 'E1',
+              'type': 'VCVS',
+              'pins': [
+                [8, 0],
+                [8, 4],
+              ],
+              'value': 2,
+              'control': {
+                'voltage': [
+                  [99, 99],
+                  [0, 4],
+                ],
+              },
+            },
+            {
+              'id': 'GND1',
+              'type': 'GND',
+              'pins': [
+                [0, 4],
+              ],
+            },
+          ],
+          'wires': <Object?>[],
+        }),
         throwsA(
           isA<FormatException>().having(
             (e) => e.message,
@@ -176,7 +199,7 @@ void main() {
 
     test('#6 no GND succeeds in conversion and solve throws NoGround', () {
       final schematic = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
           _part('R1', PartType.r, [_pt(0, 0), _pt(4, 0)], value: 100),
@@ -193,7 +216,7 @@ void main() {
 
     test('#7 diagonal wire segment throws FormatException', () {
       final schematic = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('R1', PartType.r, [_pt(0, 0), _pt(4, 4)], value: 100),
           _part('GND1', PartType.gnd, [_pt(4, 4)]),
@@ -221,10 +244,10 @@ void main() {
       final wireC = [_pt(6, 6), _pt(6, 8)];
 
       final first = toNetlist(
-        Schematic(version: 1, parts: parts, wires: [wireA, wireB, wireC]),
+        Schematic(version: 2, parts: parts, wires: [wireA, wireB, wireC]),
       );
       final second = toNetlist(
-        Schematic(version: 1, parts: parts, wires: [wireC, wireA, wireB]),
+        Schematic(version: 2, parts: parts, wires: [wireC, wireA, wireB]),
       );
 
       expect(second.netlist, equals(first.netlist));
@@ -232,27 +255,84 @@ void main() {
     });
   });
 
-  group('Ticket 2.1 mid-segment control points', () {
-    test('mid-segment control point resolves and is added to nodeOfPoint', () {
-      final schematic = Schematic(
-        version: 1,
-        parts: [
-          _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
-          _part('R1', PartType.r, [_pt(0, 0), _pt(4, 0)], value: 1000),
-          _part('R2', PartType.r, [_pt(4, 0), _pt(4, 4)], value: 1000),
-          _part(
-            'E1',
-            PartType.vcvs,
-            [_pt(10, 0), _pt(10, 4)],
-            value: 2,
-            control: SchematicControl.voltage([_pt(6, 0), _pt(2, 4)]),
-          ),
-          _part('GND1', PartType.gnd, [_pt(0, 4)]),
+  group('Ticket 2.1 migrated v1 mid-segment control points', () {
+    test('mid-segment control point migrates to pin ref and solves identically',
+        () {
+      final schematic = Schematic.fromJson({
+        'version': 1,
+        'parts': [
+          {
+            'id': 'V1',
+            'type': 'V',
+            'pins': [
+              [0, 0],
+              [0, 4],
+            ],
+            'value': 10,
+          },
+          {
+            'id': 'R1',
+            'type': 'R',
+            'pins': [
+              [0, 0],
+              [4, 0],
+            ],
+            'value': 1000,
+          },
+          {
+            'id': 'R2',
+            'type': 'R',
+            'pins': [
+              [4, 0],
+              [4, 4],
+            ],
+            'value': 1000,
+          },
+          {
+            'id': 'E1',
+            'type': 'VCVS',
+            'pins': [
+              [10, 0],
+              [10, 4],
+            ],
+            'value': 2,
+            'control': {
+              'voltage': [
+                [6, 0],
+                [2, 4],
+              ],
+            },
+          },
+          {
+            'id': 'GND1',
+            'type': 'GND',
+            'pins': [
+              [0, 4],
+            ],
+          },
         ],
-        wires: [
-          [_pt(4, 0), _pt(8, 0)],
-          [_pt(0, 4), _pt(4, 4), _pt(10, 4)],
+        'wires': [
+          [
+            [4, 0],
+            [8, 0],
+          ],
+          [
+            [0, 4],
+            [4, 4],
+            [10, 4],
+          ],
         ],
+      });
+
+      final e1Part = schematic.parts.firstWhere((p) => p.id == 'E1');
+      expect(
+        e1Part.control,
+        equals(
+          SchematicControl.voltage([
+            PinRef(part: 'R1', pin: 'b'),
+            PinRef(part: 'V1', pin: 'b'),
+          ]),
+        ),
       );
 
       final result = toNetlist(schematic);
@@ -265,8 +345,6 @@ void main() {
         netlist.elements[3].control,
         equals(Control.voltage(['2', '0'])),
       );
-      expect(result.nodeOfPoint[_pt(6, 0)], '2');
-      expect(result.nodeOfPoint[_pt(2, 4)], '0');
 
       final sol = solve(netlist);
       expect(sol.nodeVoltages['2'], closeTo(5.0, tol));
@@ -275,28 +353,62 @@ void main() {
 
     test('control point at unconnected crossing fails without connecting wires',
         () {
-      final schematic = Schematic(
-        version: 1,
-        parts: [
-          _part('R1', PartType.r, [_pt(0, 2), _pt(2, 0)], value: 100),
-          _part('R2', PartType.r, [_pt(4, 2), _pt(2, 4)], value: 200),
-          _part(
-            'E1',
-            PartType.vcvs,
-            [_pt(8, 0), _pt(8, 4)],
-            value: 2,
-            control: SchematicControl.voltage([_pt(2, 2), _pt(0, 2)]),
-          ),
-          _part('GND1', PartType.gnd, [_pt(8, 4)]),
-        ],
-        wires: [
-          [_pt(0, 2), _pt(4, 2)],
-          [_pt(2, 0), _pt(2, 4)],
-        ],
-      );
-
       expect(
-        () => toNetlist(schematic),
+        () => Schematic.fromJson({
+          'version': 1,
+          'parts': [
+            {
+              'id': 'R1',
+              'type': 'R',
+              'pins': [
+                [0, 2],
+                [2, 0],
+              ],
+              'value': 100,
+            },
+            {
+              'id': 'R2',
+              'type': 'R',
+              'pins': [
+                [4, 2],
+                [2, 4],
+              ],
+              'value': 200,
+            },
+            {
+              'id': 'E1',
+              'type': 'VCVS',
+              'pins': [
+                [8, 0],
+                [8, 4],
+              ],
+              'value': 2,
+              'control': {
+                'voltage': [
+                  [2, 2],
+                  [0, 2],
+                ],
+              },
+            },
+            {
+              'id': 'GND1',
+              'type': 'GND',
+              'pins': [
+                [8, 4],
+              ],
+            },
+          ],
+          'wires': [
+            [
+              [0, 2],
+              [4, 2],
+            ],
+            [
+              [2, 0],
+              [2, 4],
+            ],
+          ],
+        }),
         throwsA(
           isA<FormatException>().having(
             (e) => e.message,
@@ -308,7 +420,7 @@ void main() {
 
       // Without the offending control point, the crossing wires stay separate.
       final withoutControl = Schematic(
-        version: 1,
+        version: 2,
         parts: [
           _part('R1', PartType.r, [_pt(0, 2), _pt(2, 0)], value: 100),
           _part('R2', PartType.r, [_pt(4, 2), _pt(2, 4)], value: 200),
@@ -326,26 +438,49 @@ void main() {
     });
 
     test('control point on unnamed net throws FormatException', () {
-      final schematic = Schematic(
-        version: 1,
-        parts: [
-          _part('V1', PartType.v, [_pt(0, 0), _pt(0, 4)], value: 10),
-          _part(
-            'E1',
-            PartType.vcvs,
-            [_pt(8, 0), _pt(8, 4)],
-            value: 2,
-            control: SchematicControl.voltage([_pt(20, 2), _pt(0, 4)]),
-          ),
-          _part('GND1', PartType.gnd, [_pt(0, 4)]),
-        ],
-        wires: [
-          [_pt(20, 0), _pt(20, 4)],
-        ],
-      );
-
       expect(
-        () => toNetlist(schematic),
+        () => Schematic.fromJson({
+          'version': 1,
+          'parts': [
+            {
+              'id': 'V1',
+              'type': 'V',
+              'pins': [
+                [0, 0],
+                [0, 4],
+              ],
+              'value': 10,
+            },
+            {
+              'id': 'E1',
+              'type': 'VCVS',
+              'pins': [
+                [8, 0],
+                [8, 4],
+              ],
+              'value': 2,
+              'control': {
+                'voltage': [
+                  [20, 2],
+                  [0, 4],
+                ],
+              },
+            },
+            {
+              'id': 'GND1',
+              'type': 'GND',
+              'pins': [
+                [0, 4],
+              ],
+            },
+          ],
+          'wires': [
+            [
+              [20, 0],
+              [20, 4],
+            ],
+          ],
+        }),
         throwsA(
           isA<FormatException>().having(
             (e) => e.message,

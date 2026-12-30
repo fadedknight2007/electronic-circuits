@@ -1,4 +1,6 @@
-const int supportedVersion = 1;
+const int supportedVersion = 2;
+const Set<int> acceptedInputVersions = {1, 2};
+const String reservedIdPrefix = '__';
 
 Map<String, Object?> requireMap(Object? value, String field) {
   if (value is! Map) {
@@ -29,6 +31,19 @@ String requireNonEmptyString(Object? value, String field) {
   return value;
 }
 
+String validateId(String value, String field) {
+  final id = requireNonEmptyString(value, field);
+  if (id.startsWith(reservedIdPrefix)) {
+    throw FormatException(
+      'Field "$field" must not start with reserved prefix "$reservedIdPrefix".',
+    );
+  }
+  return id;
+}
+
+String requireValidId(Object? value, String field) =>
+    validateId(requireNonEmptyString(value, field), field);
+
 int requireExactInt(Object? value, String field) {
   if (value is! int) {
     throw FormatException('Field "$field" must be an integer.');
@@ -40,6 +55,16 @@ int validateVersion(int version) {
   if (version != supportedVersion) {
     throw FormatException(
       'Unsupported "version": $version (expected $supportedVersion).',
+    );
+  }
+  return version;
+}
+
+int requireInputVersion(Object? value) {
+  final version = requireExactInt(value, 'version');
+  if (!acceptedInputVersions.contains(version)) {
+    throw FormatException(
+      'Unsupported "version": $version (expected 1 or 2).',
     );
   }
   return version;

@@ -45,6 +45,23 @@ final class SingularCircuit extends CircuitError {
         );
 }
 
+final class MissingValue extends CircuitError {
+  MissingValue(List<String> partIds)
+      : super(
+          'Missing value for part(s): ${partIds.join(', ')}.',
+          partIds,
+        );
+}
+
+final class NoEquivalent extends CircuitError {
+  NoEquivalent(List<String> portNodes)
+      : super(
+          'Neither a Thevenin nor a Norton equivalent exists for port '
+          '(${portNodes.join(', ')}).',
+          portNodes,
+        );
+}
+
 bool _isVoltageSource(ElementType type) =>
     type == ElementType.v ||
     type == ElementType.vcvs ||

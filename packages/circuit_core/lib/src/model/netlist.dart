@@ -1,4 +1,5 @@
 import 'json_helpers.dart';
+import 'query.dart';
 
 enum ControlKind { none, voltage, current }
 
@@ -99,7 +100,7 @@ class Control {
 
   Control.current(String elementId)
       : voltage = null,
-        current = requireNonEmptyString(elementId, 'control.current');
+        current = validateId(elementId, 'control.current');
 
   factory Control.fromJson(Object? json) {
     final map = requireMap(json, 'control');
@@ -123,7 +124,7 @@ class Control {
       ]);
     }
     return Control.current(
-      requireNonEmptyString(map['current'], 'control.current'),
+      requireValidId(map['current'], 'control.current'),
     );
   }
 
@@ -180,26 +181,37 @@ class Control {
 class Element {
   Element({
     required String id,
-    required this.type,
+    required ElementType type,
     required List<String> nodes,
     required double value,
     Control? control,
-  })  : id = requireNonEmptyString(id, 'id'),
-        nodes = List<String>.unmodifiable(_validateNodes(nodes)),
-        value = validateElementValue(
-          type,
-          value,
-          requireNonEmptyString(id, 'id'),
-        ),
-        control = validateElementControl(
-          type,
-          control,
-          requireNonEmptyString(id, 'id'),
+  }) : this._(
+          id: validateId(id, 'id'),
+          type: type,
+          nodes: nodes,
+          value: validateElementValue(
+            type,
+            value,
+            validateId(id, 'id'),
+          ),
+          control: validateElementControl(
+            type,
+            control,
+            validateId(id, 'id'),
+          ),
         );
+
+  Element._({
+    required this.id,
+    required this.type,
+    required List<String> nodes,
+    required this.value,
+    required this.control,
+  }) : nodes = List<String>.unmodifiable(_validateNodes(nodes));
 
   factory Element.fromJson(Object? json) {
     final map = requireMap(json, 'element');
-    final id = requireNonEmptyString(requireField(map, 'id'), 'id');
+    final id = requireValidId(requireField(map, 'id'), 'id');
     final type = ElementType.fromJson(requireField(map, 'type'));
     final rawNodes = requireList(requireField(map, 'nodes'), 'nodes');
     if (rawNodes.length != 2) {
@@ -273,45 +285,107 @@ class Element {
       'value: $value, control: $control)';
 }
 
+/// Package-internal constructor for solver-synthesized elements such as
+/// `__isc` and `__test`. Hidden from the public `circuit_core` export.
+Element internalElement({
+  required String id,
+  required ElementType type,
+  required List<String> nodes,
+  required double value,
+  Control? control,
+}) {
+  final validId = requireNonEmptyString(id, 'id');
+  return Element._(
+    id: validId,
+    type: type,
+    nodes: nodes,
+    value: validateElementValue(type, value, validId),
+    control: validateElementControl(type, control, validId),
+  );
+}
+
+void _validateNetlistNodeRef(
+  String node,
+  Set<String> knownNodes,
+  String field,
+) {
+  if (!knownNodes.contains(node)) {
+    throw FormatException('Unknown node "$node" in "$field".');
+  }
+}
+
+void _validateNetlistElementRef(
+  String id,
+  Set<String> elementIds,
+  String field,
+) {
+  if (!elementIds.contains(id)) {
+    throw FormatException('Unknown element "$id" in "$field".');
+  }
+}
+
 class Netlist {
   Netlist({
-    required int version,
+    int version = supportedVersion,
     required String ground,
     required List<Element> elements,
+    List<NetlistQuery> queries = const [],
   })  : version = validateVersion(version),
         ground = requireNonEmptyString(ground, 'ground'),
         elements = List<Element>.unmodifiable(
-          _validateElements(elements, ground),
-        );
+          _validateElementsAndQueries(elements, ground, queries),
+        ),
+        queries = List<NetlistQuery>.unmodifiable(queries);
 
   factory Netlist.fromJson(Object? json) {
     final map = requireMap(json, 'netlist');
-    final version = requireVersion(requireField(map, 'version'));
+    final version = requireInputVersion(requireField(map, 'version'));
     final ground = requireNonEmptyString(requireField(map, 'ground'), 'ground');
     final rawElements = requireList(requireField(map, 'elements'), 'elements');
     final elements = rawElements.map(Element.fromJson).toList();
-    return Netlist(version: version, ground: ground, elements: elements);
+    final queries = version == 1 ? const <NetlistQuery>[] : _parseQueries(map);
+    return Netlist(
+      version: supportedVersion,
+      ground: ground,
+      elements: elements,
+      queries: queries,
+    );
   }
 
   final int version;
   final String ground;
   final List<Element> elements;
+  final List<NetlistQuery> queries;
 
   Map<String, Object?> toJson() => {
         'version': version,
         'ground': ground,
         'elements': elements.map((element) => element.toJson()).toList(),
+        'queries': queries.map((query) => query.toJson()).toList(),
       };
 
-  static List<Element> _validateElements(
+  static List<NetlistQuery> _parseQueries(Map<String, Object?> map) {
+    if (!map.containsKey('queries')) {
+      return const [];
+    }
+    final rawQueries = requireList(map['queries'], 'queries');
+    return [
+      for (var i = 0; i < rawQueries.length; i++)
+        NetlistQuery.fromJson(rawQueries[i], field: 'queries[$i]'),
+    ];
+  }
+
+  static List<Element> _validateElementsAndQueries(
     List<Element> elements,
     String ground,
+    List<NetlistQuery> queries,
   ) {
     validateUniqueIdsAndControls(
       elements.map((e) => e.id).toList(),
       elements.map((e) => e.control).toList(),
       'element',
     );
+    final elementIds = {for (final e in elements) e.id};
     final knownNodes = <String>{ground};
     for (final element in elements) {
       knownNodes
@@ -331,6 +405,33 @@ class Netlist {
         }
       }
     }
+    for (var i = 0; i < queries.length; i++) {
+      final query = queries[i];
+      switch (query) {
+        case NetlistVoltageQuery(:final between):
+          for (final node in between) {
+            _validateNetlistNodeRef(node, knownNodes, 'queries[$i].between');
+          }
+        case NetlistCurrentQuery(:final element):
+          _validateNetlistElementRef(element, elementIds, 'queries[$i].element');
+        case NetlistPowerQuery(:final element):
+          _validateNetlistElementRef(element, elementIds, 'queries[$i].element');
+        case NetlistTheveninQuery(:final port, :final exclude):
+          for (final node in port) {
+            _validateNetlistNodeRef(node, knownNodes, 'queries[$i].port');
+          }
+          for (final id in exclude) {
+            _validateNetlistElementRef(id, elementIds, 'queries[$i].exclude');
+          }
+        case NetlistNortonQuery(:final port, :final exclude):
+          for (final node in port) {
+            _validateNetlistNodeRef(node, knownNodes, 'queries[$i].port');
+          }
+          for (final id in exclude) {
+            _validateNetlistElementRef(id, elementIds, 'queries[$i].exclude');
+          }
+      }
+    }
     return elements;
   }
 
@@ -342,13 +443,19 @@ class Netlist {
     return other is Netlist &&
         other.version == version &&
         other.ground == ground &&
-        listEquals(other.elements, elements);
+        listEquals(other.elements, elements) &&
+        listEquals(other.queries, queries);
   }
 
   @override
-  int get hashCode => Object.hash(version, ground, Object.hashAll(elements));
+  int get hashCode => Object.hash(
+        version,
+        ground,
+        Object.hashAll(elements),
+        Object.hashAll(queries),
+      );
 
   @override
-  String toString() =>
-      'Netlist(version: $version, ground: $ground, elements: $elements)';
+  String toString() => 'Netlist(version: $version, ground: $ground, '
+      'elements: $elements, queries: $queries)';
 }

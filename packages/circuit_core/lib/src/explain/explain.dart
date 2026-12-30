@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import '../model/netlist.dart';
+import '../model/query.dart';
 import '../solver/mna.dart';
 import 'models.dart';
 
@@ -454,13 +455,46 @@ Explanation explain(Netlist netlist) {
 
   // 8. results
   if (elements.isNotEmpty) {
-    steps.add(
-      ExplainStep(
-        kind: StepKind.results,
-        nodes: allNodes,
-        elements: [for (final e in elements) e.id],
-      ),
-    );
+    final queriedNodes = <String>{};
+    final queriedElements = <String>{};
+    var hasValueQueries = false;
+    for (final query in netlist.queries) {
+      switch (query) {
+        case NetlistVoltageQuery(:final between):
+          hasValueQueries = true;
+          queriedNodes.addAll(between);
+        case NetlistCurrentQuery(:final element):
+          hasValueQueries = true;
+          queriedElements.add(element);
+        case NetlistPowerQuery(:final element):
+          hasValueQueries = true;
+          queriedElements.add(element);
+        case NetlistTheveninQuery():
+        case NetlistNortonQuery():
+          break;
+      }
+    }
+
+    if (hasValueQueries) {
+      steps.add(
+        ExplainStep(
+          kind: StepKind.results,
+          nodes: allNodes.where(queriedNodes.contains).toList(),
+          elements: [
+            for (final e in elements)
+              if (queriedElements.contains(e.id)) e.id,
+          ],
+        ),
+      );
+    } else {
+      steps.add(
+        ExplainStep(
+          kind: StepKind.results,
+          nodes: allNodes,
+          elements: [for (final e in elements) e.id],
+        ),
+      );
+    }
   }
 
   return Explanation(steps: steps, solution: solution);

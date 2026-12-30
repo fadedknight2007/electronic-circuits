@@ -17,7 +17,8 @@ void main() {
       final decodedJson = jsonDecode(raw) as Map<String, dynamic>;
 
       final netlist = Netlist.fromJson(decodedJson);
-      expect(netlist.version, 1);
+      expect(netlist.version, 2);
+      expect(netlist.queries, isEmpty);
       expect(netlist.ground, '0');
       expect(netlist.elements.length, 7);
       expect(
@@ -94,10 +95,16 @@ void main() {
     }
 
     test('round-trips custom ground name and empty elements', () {
-      final input = {'version': 1, 'ground': 'GND', 'elements': <Object?>[]};
+      final input = {
+        'version': 2,
+        'ground': 'GND',
+        'elements': <Object?>[],
+        'queries': <Object?>[],
+      };
       final netlist = Netlist.fromJson(input);
       expect(netlist.ground, 'GND');
       expect(netlist.elements, isEmpty);
+      expect(netlist.queries, isEmpty);
       expect(netlist.toJson(), equals(input));
     });
   });
@@ -117,7 +124,7 @@ void main() {
         };
 
     test('rejects unsupported version', () {
-      for (final badVersion in [0, 2, '1', 1.0, null]) {
+      for (final badVersion in [0, 3, -1, '2', 2.0, null]) {
         final json = validNetlist()..['version'] = badVersion;
         expect(
           () => Netlist.fromJson(json),
