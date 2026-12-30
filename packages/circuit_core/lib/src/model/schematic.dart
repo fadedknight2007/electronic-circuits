@@ -1,21 +1,41 @@
+import '../netlist/connectivity.dart';
 import 'json_helpers.dart';
 import 'netlist.dart';
+import 'query.dart';
+
+/// Single source of truth for pin names and pin ordering per [PartType].
+///
+/// Pin count for every part type is derived from this table.
+const Map<PartType, List<String>> partPinNames = {
+  PartType.r: ['a', 'b'],
+  PartType.v: ['a', 'b'],
+  PartType.i: ['a', 'b'],
+  PartType.vcvs: ['a', 'b'],
+  PartType.vccs: ['a', 'b'],
+  PartType.ccvs: ['a', 'b'],
+  PartType.cccs: ['a', 'b'],
+  PartType.gnd: ['g'],
+};
 
 enum PartType {
-  r('R', ControlKind.none, 2),
-  v('V', ControlKind.none, 2),
-  i('I', ControlKind.none, 2),
-  vcvs('VCVS', ControlKind.voltage, 2),
-  vccs('VCCS', ControlKind.voltage, 2),
-  ccvs('CCVS', ControlKind.current, 2),
-  cccs('CCCS', ControlKind.current, 2),
-  gnd('GND', ControlKind.none, 1);
+  r('R', ControlKind.none),
+  v('V', ControlKind.none),
+  i('I', ControlKind.none),
+  vcvs('VCVS', ControlKind.voltage),
+  vccs('VCCS', ControlKind.voltage),
+  ccvs('CCVS', ControlKind.current),
+  cccs('CCCS', ControlKind.current),
+  gnd('GND', ControlKind.none);
 
-  const PartType(this.jsonName, this.controlKind, this.pinCount);
+  const PartType(this.jsonName, this.controlKind);
 
   final String jsonName;
   final ControlKind controlKind;
-  final int pinCount;
+
+  List<String> get pinNames => List<String>.unmodifiable(partPinNames[this]!);
+  int get pinCount => partPinNames[this]!.length;
+
+  int indexOfPin(String pin) => partPinNames[this]!.indexOf(pin);
 
   static PartType fromJson(Object? value) {
     if (value is String) {
@@ -77,14 +97,48 @@ class GridPoint {
   String toString() => '[$x, $y]';
 }
 
+class PinRef {
+  PinRef({
+    required String part,
+    required String pin,
+  })  : part = validateId(part, 'part'),
+        pin = requireNonEmptyString(pin, 'pin');
+
+  factory PinRef.fromJson(Object? json, {String field = 'pinRef'}) {
+    final map = requireMap(json, field);
+    final part = requireValidId(requireField(map, 'part'), '$field.part');
+    final pin = requireNonEmptyString(requireField(map, 'pin'), '$field.pin');
+    return PinRef(part: part, pin: pin);
+  }
+
+  final String part;
+  final String pin;
+
+  Map<String, Object?> toJson() => {
+        'part': part,
+        'pin': pin,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PinRef && other.part == part && other.pin == pin);
+
+  @override
+  int get hashCode => Object.hash(part, pin);
+
+  @override
+  String toString() => '$part.$pin';
+}
+
 class SchematicControl {
-  SchematicControl.voltage(List<GridPoint> points)
-      : voltage = List<GridPoint>.unmodifiable(_validateVoltagePoints(points)),
+  SchematicControl.voltage(List<PinRef> refs)
+      : voltage = List<PinRef>.unmodifiable(_validateVoltageRefs(refs)),
         current = null;
 
   SchematicControl.current(String elementId)
       : voltage = null,
-        current = requireNonEmptyString(elementId, 'control.current');
+        current = validateId(elementId, 'control.current');
 
   factory SchematicControl.fromJson(Object? json) {
     final map = requireMap(json, 'control');
@@ -96,23 +150,23 @@ class SchematicControl {
       );
     }
     if (hasVoltage) {
-      final rawPoints = requireList(map['voltage'], 'control.voltage');
-      if (rawPoints.length != 2) {
+      final rawRefs = requireList(map['voltage'], 'control.voltage');
+      if (rawRefs.length != 2) {
         throw FormatException(
-          'Field "control.voltage" must have exactly 2 points.',
+          'Field "control.voltage" must have exactly 2 entries.',
         );
       }
       return SchematicControl.voltage([
-        _parsePoint(rawPoints[0], 'control.voltage'),
-        _parsePoint(rawPoints[1], 'control.voltage'),
+        PinRef.fromJson(rawRefs[0], field: 'control.voltage'),
+        PinRef.fromJson(rawRefs[1], field: 'control.voltage'),
       ]);
     }
     return SchematicControl.current(
-      requireNonEmptyString(map['current'], 'control.current'),
+      requireValidId(map['current'], 'control.current'),
     );
   }
 
-  final List<GridPoint>? voltage;
+  final List<PinRef>? voltage;
   final String? current;
 
   bool get isVoltage => voltage != null;
@@ -121,19 +175,19 @@ class SchematicControl {
   Map<String, Object?> toJson() {
     if (voltage != null) {
       return {
-        'voltage': voltage!.map((point) => point.toJson()).toList(),
+        'voltage': voltage!.map((ref) => ref.toJson()).toList(),
       };
     }
     return {'current': current!};
   }
 
-  static List<GridPoint> _validateVoltagePoints(List<GridPoint> points) {
-    if (points.length != 2) {
+  static List<PinRef> _validateVoltageRefs(List<PinRef> refs) {
+    if (refs.length != 2) {
       throw FormatException(
-        'Field "control.voltage" must have exactly 2 points.',
+        'Field "control.voltage" must have exactly 2 entries.',
       );
     }
-    return points;
+    return refs;
   }
 
   @override
@@ -180,7 +234,7 @@ double? _validatePartValue(PartType type, double? value, String id) {
     return null;
   }
   if (value == null) {
-    throw FormatException('Missing required field "value" for part "$id".');
+    return null;
   }
   final finite = validateFiniteDouble(value, 'value');
   if (type == PartType.r && finite <= 0.0) {
@@ -238,29 +292,30 @@ class SchematicPart {
     double? value,
     SchematicControl? control,
     double confidence = 1.0,
-  })  : id = requireNonEmptyString(id, 'id'),
+  })  : id = validateId(id, 'id'),
         pins = List<GridPoint>.unmodifiable(_validatePins(type, pins)),
         value = _validatePartValue(
           type,
           value,
-          requireNonEmptyString(id, 'id'),
+          validateId(id, 'id'),
         ),
         control = _validatePartControl(
           type,
           control,
-          requireNonEmptyString(id, 'id'),
+          validateId(id, 'id'),
         ),
         confidence = _validateConfidence(confidence);
 
   factory SchematicPart.fromJson(Object? json) {
     final map = requireMap(json, 'part');
-    final id = requireNonEmptyString(requireField(map, 'id'), 'id');
+    final id = requireValidId(requireField(map, 'id'), 'id');
     final type = PartType.fromJson(requireField(map, 'type'));
     final rawPins = requireList(requireField(map, 'pins'), 'pins');
-    if (rawPins.length != type.pinCount) {
+    final expectedPins = type.pinCount;
+    if (rawPins.length != expectedPins) {
       throw FormatException(
-        'Field "pins" must have exactly ${type.pinCount} '
-        '${type.pinCount == 1 ? 'entry' : 'entries'} '
+        'Field "pins" must have exactly $expectedPins '
+        '${expectedPins == 1 ? 'entry' : 'entries'} '
         'for type "${type.jsonName}".',
       );
     }
@@ -273,8 +328,10 @@ class SchematicPart {
         );
       }
       value = null;
+    } else if (!map.containsKey('value') || map['value'] == null) {
+      value = null;
     } else {
-      value = requireFiniteDouble(requireField(map, 'value'), 'value');
+      value = requireFiniteDouble(map['value'], 'value');
     }
     final rawControl = map['control'];
     final control =
@@ -314,10 +371,11 @@ class SchematicPart {
   }
 
   static List<GridPoint> _validatePins(PartType type, List<GridPoint> pins) {
-    if (pins.length != type.pinCount) {
+    final expectedPins = type.pinCount;
+    if (pins.length != expectedPins) {
       throw FormatException(
-        'Field "pins" must have exactly ${type.pinCount} '
-        '${type.pinCount == 1 ? 'entry' : 'entries'} '
+        'Field "pins" must have exactly $expectedPins '
+        '${expectedPins == 1 ? 'entry' : 'entries'} '
         'for type "${type.jsonName}".',
       );
     }
@@ -348,22 +406,56 @@ class SchematicPart {
       'value: $value, control: $control, confidence: $confidence)';
 }
 
+void _validatePinRef(
+  PinRef ref,
+  Map<String, SchematicPart> byId,
+  String field,
+) {
+  final target = byId[ref.part];
+  if (target == null) {
+    throw FormatException(
+      'Unknown part "${ref.part}" in "$field".',
+    );
+  }
+  if (!partPinNames[target.type]!.contains(ref.pin)) {
+    throw FormatException(
+      'Unknown pin "${ref.pin}" for part "${ref.part}" '
+      '(type "${target.type.jsonName}") in "$field".',
+    );
+  }
+}
+
+void _validateElementRef(
+  String id,
+  Set<String> elementIds,
+  String field,
+) {
+  if (!elementIds.contains(id)) {
+    throw FormatException(
+      'Unknown element reference "$id" in "$field".',
+    );
+  }
+}
+
 class Schematic {
   Schematic({
-    required int version,
+    int version = supportedVersion,
     required List<SchematicPart> parts,
     required List<List<GridPoint>> wires,
+    List<SchematicQuery> queries = const [],
   })  : version = validateVersion(version),
-        parts = List<SchematicPart>.unmodifiable(_validateParts(parts)),
+        parts = List<SchematicPart>.unmodifiable(
+          _validatePartsAndQueries(parts, queries),
+        ),
         wires = List<List<GridPoint>>.unmodifiable(
           wires.map((wire) => List<GridPoint>.unmodifiable(wire)),
-        );
+        ),
+        queries = List<SchematicQuery>.unmodifiable(queries);
 
   factory Schematic.fromJson(Object? json) {
     final map = requireMap(json, 'schematic');
-    final version = requireVersion(requireField(map, 'version'));
+    final version = requireInputVersion(requireField(map, 'version'));
     final rawParts = requireList(requireField(map, 'parts'), 'parts');
-    final parts = rawParts.map(SchematicPart.fromJson).toList();
     final rawWires = requireList(requireField(map, 'wires'), 'wires');
     final wires = rawWires.map((rawWire) {
       final rawPoints = requireList(rawWire, 'wires');
@@ -371,12 +463,25 @@ class Schematic {
           .map((rawPoint) => _parsePoint(rawPoint, 'wires'))
           .toList();
     }).toList();
-    return Schematic(version: version, parts: parts, wires: wires);
+
+    if (version == 1) {
+      return _migrateSchematicV1(rawParts, wires);
+    }
+
+    final parts = rawParts.map(SchematicPart.fromJson).toList();
+    final queries = _parseSchematicQueries(map);
+    return Schematic(
+      version: supportedVersion,
+      parts: parts,
+      wires: wires,
+      queries: queries,
+    );
   }
 
   final int version;
   final List<SchematicPart> parts;
   final List<List<GridPoint>> wires;
+  final List<SchematicQuery> queries;
 
   Map<String, Object?> toJson() => {
         'version': version,
@@ -384,22 +489,43 @@ class Schematic {
         'wires': wires
             .map((wire) => wire.map((point) => point.toJson()).toList())
             .toList(),
+        'queries': queries.map((q) => q.toJson()).toList(),
       };
 
-  static List<SchematicPart> _validateParts(List<SchematicPart> parts) {
-    final seen = <String>{};
+  static List<SchematicQuery> _parseSchematicQueries(
+    Map<String, Object?> map,
+  ) {
+    if (!map.containsKey('queries')) {
+      return const [];
+    }
+    final rawQueries = requireList(map['queries'], 'queries');
+    return [
+      for (var i = 0; i < rawQueries.length; i++)
+        SchematicQuery.fromJson(rawQueries[i], field: 'queries[$i]'),
+    ];
+  }
+
+  static List<SchematicPart> _validatePartsAndQueries(
+    List<SchematicPart> parts,
+    List<SchematicQuery> queries,
+  ) {
+    final byId = <String, SchematicPart>{};
     final elementIds = <String>{};
     for (final part in parts) {
-      if (!seen.add(part.id)) {
+      if (byId.containsKey(part.id)) {
         throw FormatException('Duplicate part "id": "${part.id}".');
       }
+      byId[part.id] = part;
       if (part.type != PartType.gnd) {
         elementIds.add(part.id);
       }
     }
     for (final part in parts) {
       final control = part.control;
-      if (control != null && control.isCurrent) {
+      if (control == null) {
+        continue;
+      }
+      if (control.isCurrent) {
         final ref = control.current!;
         if (!elementIds.contains(ref)) {
           throw FormatException(
@@ -407,6 +533,37 @@ class Schematic {
             'in part "${part.id}".',
           );
         }
+      } else {
+        for (final pinRef in control.voltage!) {
+          _validatePinRef(pinRef, byId, 'control.voltage');
+        }
+      }
+    }
+    for (var i = 0; i < queries.length; i++) {
+      final query = queries[i];
+      switch (query) {
+        case SchematicVoltageQuery(:final between):
+          for (final pinRef in between) {
+            _validatePinRef(pinRef, byId, 'queries[$i].between');
+          }
+        case SchematicCurrentQuery(:final element):
+          _validateElementRef(element, elementIds, 'queries[$i].element');
+        case SchematicPowerQuery(:final element):
+          _validateElementRef(element, elementIds, 'queries[$i].element');
+        case SchematicTheveninQuery(:final port, :final exclude):
+          for (final pinRef in port) {
+            _validatePinRef(pinRef, byId, 'queries[$i].port');
+          }
+          for (final id in exclude) {
+            _validateElementRef(id, elementIds, 'queries[$i].exclude');
+          }
+        case SchematicNortonQuery(:final port, :final exclude):
+          for (final pinRef in port) {
+            _validatePinRef(pinRef, byId, 'queries[$i].port');
+          }
+          for (final id in exclude) {
+            _validateElementRef(id, elementIds, 'queries[$i].exclude');
+          }
       }
     }
     return parts;
@@ -420,7 +577,8 @@ class Schematic {
     if (other is! Schematic ||
         other.version != version ||
         !listEquals(other.parts, parts) ||
-        other.wires.length != wires.length) {
+        other.wires.length != wires.length ||
+        !listEquals(other.queries, queries)) {
       return false;
     }
     for (var i = 0; i < wires.length; i++) {
@@ -436,9 +594,205 @@ class Schematic {
         version,
         Object.hashAll(parts),
         Object.hashAll(wires.map(Object.hashAll)),
+        Object.hashAll(queries),
       );
 
   @override
-  String toString() =>
-      'Schematic(version: $version, parts: $parts, wires: $wires)';
+  String toString() => 'Schematic(version: $version, parts: $parts, '
+      'wires: $wires, queries: $queries)';
+}
+
+class _V1PartDraft {
+  _V1PartDraft({
+    required this.id,
+    required this.type,
+    required this.pins,
+    required this.value,
+    required this.confidence,
+    required this.voltageControlPoints,
+    required this.currentControlId,
+  });
+
+  final String id;
+  final PartType type;
+  final List<GridPoint> pins;
+  final double? value;
+  final double confidence;
+  final List<GridPoint>? voltageControlPoints;
+  final String? currentControlId;
+}
+
+Schematic _migrateSchematicV1(
+  List<Object?> rawParts,
+  List<List<GridPoint>> wires,
+) {
+  final drafts = <_V1PartDraft>[];
+  final seen = <String>{};
+  final elementIds = <String>{};
+
+  for (final rawPart in rawParts) {
+    final map = requireMap(rawPart, 'part');
+    final id = requireValidId(requireField(map, 'id'), 'id');
+    if (!seen.add(id)) {
+      throw FormatException('Duplicate part "id": "${id}".');
+    }
+    final type = PartType.fromJson(requireField(map, 'type'));
+    final rawPins = requireList(requireField(map, 'pins'), 'pins');
+    final expectedPins = type.pinCount;
+    if (rawPins.length != expectedPins) {
+      throw FormatException(
+        'Field "pins" must have exactly $expectedPins '
+        '${expectedPins == 1 ? 'entry' : 'entries'} '
+        'for type "${type.jsonName}".',
+      );
+    }
+    final pins = rawPins.map((pin) => _parsePoint(pin, 'pins')).toList();
+
+    final double? value;
+    if (type == PartType.gnd) {
+      if (map.containsKey('value') && map['value'] != null) {
+        throw FormatException(
+          'Field "value" is not allowed for GND part "$id".',
+        );
+      }
+      value = null;
+    } else {
+      value = requireFiniteDouble(requireField(map, 'value'), 'value');
+      if (type == PartType.r && value <= 0.0) {
+        throw FormatException('Field "value" must be > 0 for resistor "$id".');
+      }
+      elementIds.add(id);
+    }
+
+    final confidence = map.containsKey('confidence')
+        ? requireFiniteDouble(map['confidence'], 'confidence')
+        : 1.0;
+
+    List<GridPoint>? voltageControlPoints;
+    String? currentControlId;
+    final rawControl = map['control'];
+    if (rawControl != null) {
+      final ctrlMap = requireMap(rawControl, 'control');
+      final hasVoltage = ctrlMap.containsKey('voltage');
+      final hasCurrent = ctrlMap.containsKey('current');
+      if (hasVoltage == hasCurrent) {
+        throw FormatException(
+          'Field "control" must specify exactly one of "voltage" or "current".',
+        );
+      }
+      if (hasVoltage) {
+        final rawPoints = requireList(ctrlMap['voltage'], 'control.voltage');
+        if (rawPoints.length != 2) {
+          throw FormatException(
+            'Field "control.voltage" must have exactly 2 points.',
+          );
+        }
+        voltageControlPoints = [
+          _parsePoint(rawPoints[0], 'control.voltage'),
+          _parsePoint(rawPoints[1], 'control.voltage'),
+        ];
+      } else {
+        currentControlId =
+            requireValidId(ctrlMap['current'], 'control.current');
+      }
+    }
+
+    drafts.add(
+      _V1PartDraft(
+        id: id,
+        type: type,
+        pins: pins,
+        value: value,
+        confidence: confidence,
+        voltageControlPoints: voltageControlPoints,
+        currentControlId: currentControlId,
+      ),
+    );
+  }
+
+  SchematicConnectivity? connectivity;
+  SchematicConnectivity getConnectivity() =>
+      connectivity ??= SchematicConnectivity.fromPinsAndWires(
+        partPins: drafts.map((d) => d.pins).toList(),
+        wires: wires,
+      );
+
+  PinRef? firstPinAt(GridPoint pt) {
+    for (final draft in drafts) {
+      final names = partPinNames[draft.type]!;
+      for (var i = 0; i < draft.pins.length; i++) {
+        if (draft.pins[i] == pt) {
+          return PinRef(part: draft.id, pin: names[i]);
+        }
+      }
+    }
+    return null;
+  }
+
+  PinRef resolveV1Point(GridPoint pt, String partId) {
+    final exact = firstPinAt(pt);
+    if (exact != null) {
+      return exact;
+    }
+    final conn = getConnectivity();
+    final root = conn.findRootForControlPoint(
+      pt,
+      partId: partId,
+      field: 'control.voltage',
+    );
+    if (root == null) {
+      throw FormatException(
+        'Control point $pt is not on a named node '
+        '(field "control.voltage") in part "$partId".',
+      );
+    }
+    for (final draft in drafts) {
+      final names = partPinNames[draft.type]!;
+      for (var i = 0; i < draft.pins.length; i++) {
+        if (conn.rootOfPoint(draft.pins[i]) == root) {
+          return PinRef(part: draft.id, pin: names[i]);
+        }
+      }
+    }
+    throw FormatException(
+      'Control point $pt is not on a named node '
+      '(field "control.voltage") in part "$partId".',
+    );
+  }
+
+  final parts = <SchematicPart>[];
+  for (final draft in drafts) {
+    SchematicControl? control;
+    if (draft.voltageControlPoints != null) {
+      control = SchematicControl.voltage([
+        resolveV1Point(draft.voltageControlPoints![0], draft.id),
+        resolveV1Point(draft.voltageControlPoints![1], draft.id),
+      ]);
+    } else if (draft.currentControlId != null) {
+      if (!elementIds.contains(draft.currentControlId!)) {
+        throw FormatException(
+          'Unknown "control" current reference "${draft.currentControlId}" '
+          'in part "${draft.id}".',
+        );
+      }
+      control = SchematicControl.current(draft.currentControlId!);
+    }
+    parts.add(
+      SchematicPart(
+        id: draft.id,
+        type: draft.type,
+        pins: draft.pins,
+        value: draft.value,
+        control: control,
+        confidence: draft.confidence,
+      ),
+    );
+  }
+
+  return Schematic(
+    version: supportedVersion,
+    parts: parts,
+    wires: wires,
+    queries: const [],
+  );
 }
