@@ -51,10 +51,8 @@ class _PartInspectorDialog extends StatefulWidget {
 
 class _PartInspectorDialogState extends State<_PartInspectorDialog> {
   late final TextEditingController _valueController;
-  late final TextEditingController _px1Controller;
-  late final TextEditingController _py1Controller;
-  late final TextEditingController _px2Controller;
-  late final TextEditingController _py2Controller;
+  PinRef? _selectedPlusRef;
+  PinRef? _selectedMinusRef;
   String? _selectedCurrentRef;
   String? _errorText;
 
@@ -66,20 +64,16 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
       text: part.value != null ? _cleanNumString(part.value!) : '',
     );
     final vCtrl = part.control?.voltage;
-    _px1Controller = TextEditingController(text: '${vCtrl?[0].x ?? 0}');
-    _py1Controller = TextEditingController(text: '${vCtrl?[0].y ?? 0}');
-    _px2Controller = TextEditingController(text: '${vCtrl?[1].x ?? 0}');
-    _py2Controller = TextEditingController(text: '${vCtrl?[1].y ?? 0}');
+    if (vCtrl != null && vCtrl.length == 2) {
+      _selectedPlusRef = vCtrl[0];
+      _selectedMinusRef = vCtrl[1];
+    }
     _selectedCurrentRef = part.control?.current;
   }
 
   @override
   void dispose() {
     _valueController.dispose();
-    _px1Controller.dispose();
-    _py1Controller.dispose();
-    _px2Controller.dispose();
-    _py2Controller.dispose();
     super.dispose();
   }
 
@@ -90,6 +84,16 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
     return v.toString();
   }
 
+  List<PinRef> _allPinOptions() {
+    final options = <PinRef>[];
+    for (final p in widget.schematic.parts) {
+      for (final pinName in p.type.pinNames) {
+        options.add(PinRef(part: p.id, pin: pinName));
+      }
+    }
+    return options;
+  }
+
   void _apply() {
     final part = widget.part;
     if (part.type == PartType.gnd) {
@@ -97,29 +101,29 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
       return;
     }
 
-    final parsedVal = double.tryParse(_valueController.text.trim());
-    if (parsedVal == null || !parsedVal.isFinite) {
-      setState(() => _errorText = 'مقدار عددی نامعتبر است.');
-      return;
-    }
-    if (part.type == PartType.r && parsedVal <= 0) {
-      setState(() => _errorText = 'مقدار مقاومت باید بزرگ‌تر از صفر باشد.');
-      return;
+    final rawText = _valueController.text.trim();
+    double? parsedVal;
+    if (rawText.isNotEmpty) {
+      parsedVal = double.tryParse(rawText);
+      if (parsedVal == null || !parsedVal.isFinite) {
+        setState(() => _errorText = 'مقدار عددی نامعتبر است.');
+        return;
+      }
+      if (part.type == PartType.r && parsedVal <= 0) {
+        setState(() => _errorText = 'مقدار مقاومت باید بزرگ‌تر از صفر باشد.');
+        return;
+      }
     }
 
     SchematicControl? control;
     if (part.type.controlKind == ControlKind.voltage) {
-      final x1 = int.tryParse(_px1Controller.text.trim());
-      final y1 = int.tryParse(_py1Controller.text.trim());
-      final x2 = int.tryParse(_px2Controller.text.trim());
-      final y2 = int.tryParse(_py2Controller.text.trim());
-      if (x1 == null || y1 == null || x2 == null || y2 == null) {
-        setState(() => _errorText = 'مختصات نقاط کنترل باید عدد صحیح باشند.');
+      if (_selectedPlusRef == null || _selectedMinusRef == null) {
+        setState(() => _errorText = 'دو پین کنترل ولتاژ (V+ و V−) را انتخاب کنید.');
         return;
       }
       control = SchematicControl.voltage([
-        GridPoint(x1, y1),
-        GridPoint(x2, y2),
+        _selectedPlusRef!,
+        _selectedMinusRef!,
       ]);
     } else if (part.type.controlKind == ControlKind.current) {
       if (_selectedCurrentRef == null || _selectedCurrentRef!.isEmpty) {
@@ -148,6 +152,8 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
   Widget build(BuildContext context) {
     final part = widget.part;
     final unit = formatPartUnit(part.type);
+    final pinNames = part.type.pinNames;
+    final pinOptions = _allPinOptions();
     final currentRefOptions = widget.schematic.parts
         .where((p) => p.type != PartType.gnd)
         .map((p) => p.id)
@@ -155,6 +161,11 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
     final twoPinParts = widget.schematic.parts
         .where((p) => p.type != PartType.gnd && p.id != part.id)
         .toList();
+
+    final pinsSummary = [
+      for (var i = 0; i < part.pins.length; i++)
+        '${pinNames[i]}: (${part.pins[i].x}, ${part.pins[i].y})',
+    ].join('  •  ');
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -172,7 +183,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
           ],
         ),
         content: SizedBox(
-          width: 360,
+          width: 390,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -189,7 +200,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                 Directionality(
                   textDirection: TextDirection.ltr,
                   child: Text(
-                    'Pins: ${part.pins.map((p) => '(${p.x}, ${p.y})').join(' → ')}',
+                    pinsSummary,
                     style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                   ),
                 ),
@@ -207,11 +218,12 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                         labelText: 'Value ($unit)',
                         border: const OutlineInputBorder(),
                         suffixText: unit,
+                        hintText: 'null',
                         helperText: part.type == PartType.r
-                            ? 'مقدار به اهم (مثلاً 2000 برای 2 kΩ)'
+                            ? 'مقدار به اهم (یا خالی برای مقدار نامشخص)'
                             : part.type == PartType.i
-                                ? 'مقدار به آمپر (مثلاً 0.005 برای 5 mA)'
-                                : null,
+                                ? 'مقدار به آمپر (یا خالی برای مقدار نامشخص)'
+                                : 'خالی = مقدار نامشخص (null)',
                       ),
                     ),
                   ),
@@ -219,7 +231,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                 if (part.type.controlKind == ControlKind.voltage) ...[
                   const SizedBox(height: 16),
                   const Text(
-                    'نقاط کنترل ولتاژ (V+ و V−)',
+                    'پین‌های کنترل ولتاژ (V+ و V−)',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                   if (twoPinParts.isNotEmpty) ...[
@@ -229,20 +241,25 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                       runSpacing: 6,
                       children: [
                         for (final candidate in twoPinParts)
-                          ActionChip(
-                            label: Text(
-                              'دو سر ${candidate.id}',
-                              style: const TextStyle(fontSize: 11.5),
+                          if (candidate.type.pinNames.length >= 2)
+                            ActionChip(
+                              label: Text(
+                                'دو سر ${candidate.id}',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _selectedPlusRef = PinRef(
+                                    part: candidate.id,
+                                    pin: candidate.type.pinNames[0],
+                                  );
+                                  _selectedMinusRef = PinRef(
+                                    part: candidate.id,
+                                    pin: candidate.type.pinNames[1],
+                                  );
+                                });
+                              },
                             ),
-                            onPressed: () {
-                              setState(() {
-                                _px1Controller.text = '${candidate.pins[0].x}';
-                                _py1Controller.text = '${candidate.pins[0].y}';
-                                _px2Controller.text = '${candidate.pins[1].x}';
-                                _py2Controller.text = '${candidate.pins[1].y}';
-                              });
-                            },
-                          ),
                       ],
                     ),
                   ],
@@ -252,58 +269,46 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: TextField(
-                            controller: _px1Controller,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              signed: true,
-                            ),
+                          child: DropdownButtonFormField<PinRef>(
+                            initialValue: pinOptions.contains(_selectedPlusRef)
+                                ? _selectedPlusRef
+                                : null,
                             decoration: const InputDecoration(
-                              labelText: 'V+ X',
+                              labelText: 'V+ pin',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
+                            items: [
+                              for (final ref in pinOptions)
+                                DropdownMenuItem(
+                                  value: ref,
+                                  child: Text(formatPinRef(ref)),
+                                ),
+                            ],
+                            onChanged: (val) =>
+                                setState(() => _selectedPlusRef = val),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: TextField(
-                            controller: _py1Controller,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              signed: true,
-                            ),
+                          child: DropdownButtonFormField<PinRef>(
+                            initialValue: pinOptions.contains(_selectedMinusRef)
+                                ? _selectedMinusRef
+                                : null,
                             decoration: const InputDecoration(
-                              labelText: 'V+ Y',
+                              labelText: 'V− pin',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextField(
-                            controller: _px2Controller,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              signed: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'V− X',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _py2Controller,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              signed: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'V− Y',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                            items: [
+                              for (final ref in pinOptions)
+                                DropdownMenuItem(
+                                  value: ref,
+                                  child: Text(formatPinRef(ref)),
+                                ),
+                            ],
+                            onChanged: (val) =>
+                                setState(() => _selectedMinusRef = val),
                           ),
                         ),
                       ],
@@ -338,13 +343,13 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                     ),
                   ),
                 ],
-                if (part.pins.length == 2) ...[
+                if (part.type.pinCount == 2) ...[
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: () =>
                         Navigator.of(context).pop(SwapPinsAction(part.id)),
                     icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                    label: const Text('جابه‌جایی پین‌ها (+ / −)'),
+                    label: const Text('جابه‌جایی پین‌ها (a / b)'),
                   ),
                 ],
               ],

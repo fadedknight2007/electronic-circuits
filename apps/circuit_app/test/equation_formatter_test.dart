@@ -74,6 +74,8 @@ void main() {
         VoltageSourceLoop(const ['V1', 'V2']),
         CurrentSourceCutset(const ['1', 'I1']),
         SingularCircuit(const ['1']),
+        MissingValue(const ['R1', 'V1']),
+        NoEquivalent(const ['1', '0']),
         const FormatException('bad input'),
       ];
       for (final err in errors) {
@@ -81,6 +83,8 @@ void main() {
         expect(info.title.trim(), isNotEmpty);
         expect(info.message.trim(), isNotEmpty);
       }
+      expect(formatPartValue(PartType.r, null), '?');
+      expect(formatPartValue(PartType.gnd, null), isEmpty);
     });
   });
 }

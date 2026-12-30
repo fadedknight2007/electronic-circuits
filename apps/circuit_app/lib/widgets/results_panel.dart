@@ -23,7 +23,10 @@ class ResultsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!analysis.isValid) {
+    final hasQueries = analysis.queryAnswers.isNotEmpty ||
+        analysis.queryErrorTitle != null;
+
+    if (!analysis.isValid && !hasQueries) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: ErrorBanner(
@@ -34,84 +37,122 @@ class ResultsPanel extends StatelessWidget {
       );
     }
 
-    final netlist = analysis.netlist!;
-    final solution = analysis.solution!;
     final colorScheme = Theme.of(context).colorScheme;
-    final nodes = solution.nodeVoltages.keys.toList()..sort(_compareNodeNames);
+    final netlist = analysis.netlist;
+    final solution = analysis.solution;
+    final nodes = solution != null
+        ? (solution.nodeVoltages.keys.toList()..sort(_compareNodeNames))
+        : const <String>[];
 
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        _PowerBalanceCard(analysis: analysis),
-        const SizedBox(height: 14),
-        Text(
-          'ولتاژ گره‌ها',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final node in nodes)
-              _NodeVoltageChip(
-                node: node,
-                voltage: solution.nodeVoltages[node]!,
-                isGround: node == netlist.ground,
-                isHighlighted: highlightedNodes.contains(node),
-                onTap: () => onNodeTap?.call(node),
-              ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        Text(
-          'جریان و توان شاخه‌ها',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colorScheme.outlineVariant),
+        if (!analysis.isValid) ...[
+          ErrorBanner(
+            title: analysis.errorTitle ?? 'خطا در تحلیل مدار',
+            message: analysis.errorMessage ?? '',
+            involvedIds: analysis.involvedIds,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowHeight: 40,
-              dataRowMinHeight: 40,
-              dataRowMaxHeight: 46,
-              columnSpacing: 18,
-              horizontalMargin: 12,
-              headingRowColor: WidgetStatePropertyAll(
-                colorScheme.surfaceContainerHighest.withValues(alpha: 0.65),
-              ),
-              columns: const [
-                DataColumn(label: Text('المان')),
-                DataColumn(label: Text('نوع')),
-                DataColumn(label: Text('جریان')),
-                DataColumn(label: Text('توان')),
-                DataColumn(label: Text('وضعیت')),
-              ],
-              rows: [
-                for (final element in netlist.elements)
-                  _buildRow(context, element, solution),
+          const SizedBox(height: 14),
+        ],
+        if (hasQueries) ...[
+          Text(
+            'پاسخ پرسش‌ها و معادل تونن/نورتون',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 8),
+          if (analysis.queryErrorTitle != null)
+            ErrorBanner(
+              title: analysis.queryErrorTitle!,
+              message: analysis.queryErrorMessage ?? '',
+              involvedIds: analysis.queryErrorIds,
+            )
+          else
+            Column(
+              children: [
+                for (final ans in analysis.queryAnswers)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _QueryAnswerCard(answer: ans),
+                  ),
               ],
             ),
+          const SizedBox(height: 14),
+        ],
+        if (analysis.isValid && netlist != null && solution != null) ...[
+          _PowerBalanceCard(analysis: analysis),
+          const SizedBox(height: 14),
+          Text(
+            'ولتاژ گره‌ها',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'قرارداد علامت غیرفعال: توان مثبت یعنی مصرف‌کننده و توان منفی یعنی تولیدکننده توان.',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final node in nodes)
+                _NodeVoltageChip(
+                  node: node,
+                  voltage: solution.nodeVoltages[node]!,
+                  isGround: node == netlist.ground,
+                  isHighlighted: highlightedNodes.contains(node),
+                  onTap: () => onNodeTap?.call(node),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'جریان و توان شاخه‌ها',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowHeight: 40,
+                dataRowMinHeight: 40,
+                dataRowMaxHeight: 46,
+                columnSpacing: 18,
+                horizontalMargin: 12,
+                headingRowColor: WidgetStatePropertyAll(
+                  colorScheme.surfaceContainerHighest.withValues(alpha: 0.65),
+                ),
+                columns: const [
+                  DataColumn(label: Text('المان')),
+                  DataColumn(label: Text('نوع')),
+                  DataColumn(label: Text('جریان')),
+                  DataColumn(label: Text('توان')),
+                  DataColumn(label: Text('وضعیت')),
+                ],
+                rows: [
+                  for (final element in netlist.elements)
+                    _buildRow(context, element, solution),
+                ],
               ),
-        ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'قرارداد علامت غیرفعال: توان مثبت یعنی مصرف‌کننده و توان منفی یعنی تولیدکننده توان.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ],
       ],
     );
   }
@@ -211,6 +252,231 @@ class ResultsPanel extends StatelessWidget {
     final nb = double.tryParse(b);
     if (na != null && nb != null) return na.compareTo(nb);
     return a.compareTo(b);
+  }
+}
+
+class _QueryAnswerCard extends StatelessWidget {
+  const _QueryAnswerCard({required this.answer});
+
+  final core.QueryAnswer answer;
+
+  String _formatNullable(double? val, String Function(double) fmt) =>
+      val == null ? 'تعریف‌نشده' : fmt(val);
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final cardBorder = colorScheme.primary.withValues(alpha: 0.28);
+    final cardBg = colorScheme.primaryContainer.withValues(alpha: 0.22);
+
+    switch (answer) {
+      case core.VoltageAnswer(:final between, :final voltage):
+        return _simpleRow(
+          context,
+          title: 'اختلاف ولتاژ',
+          keyText: 'V(${between[0]}, ${between[1]})',
+          valueText: formatVoltage(voltage),
+          bg: cardBg,
+          border: cardBorder,
+        );
+      case core.CurrentAnswer(:final element, :final current):
+        return _simpleRow(
+          context,
+          title: 'جریان شاخه',
+          keyText: 'I($element)',
+          valueText: formatCurrent(current),
+          bg: cardBg,
+          border: cardBorder,
+        );
+      case core.PowerAnswer(:final element, :final power):
+        return _simpleRow(
+          context,
+          title: 'توان شاخه',
+          keyText: 'P($element)',
+          valueText: formatPower(power),
+          bg: cardBg,
+          border: cardBorder,
+        );
+      case core.TheveninAnswer(:final port, :final exclude, :final result):
+        return _equivalentCard(
+          context,
+          title: 'معادل تونن (Thevenin)',
+          port: port,
+          exclude: exclude,
+          metrics: [
+            ('Vth', _formatNullable(result.vth, formatVoltage)),
+            ('Isc', _formatNullable(result.isc, formatCurrent)),
+            ('Rth', _formatNullable(result.rth, formatResistance)),
+          ],
+        );
+      case core.NortonAnswer(
+          :final port,
+          :final exclude,
+          :final isc,
+          :final rth,
+        ):
+        return _equivalentCard(
+          context,
+          title: 'معادل نورتون (Norton)',
+          port: port,
+          exclude: exclude,
+          metrics: [
+            ('Isc', _formatNullable(isc, formatCurrent)),
+            ('Rth', _formatNullable(rth, formatResistance)),
+          ],
+        );
+    }
+  }
+
+  Widget _simpleRow(
+    BuildContext context, {
+    required String title,
+    required String keyText,
+    required String valueText,
+    required Color bg,
+    required Color border,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    keyText,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              valueText,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                color: colorScheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _equivalentCard(
+    BuildContext context, {
+    required String title,
+    required List<String> port,
+    required List<String> exclude,
+    required List<(String, String)> metrics,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.tertiaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: colorScheme.tertiary.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.bolt_rounded, size: 17, color: colorScheme.tertiary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  'port (${port[0]}, ${port[1]})',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (exclude.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'بار حذف‌شده: ${exclude.join('، ')}',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final (label, val) in metrics)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: colorScheme.outlineVariant),
+                  ),
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '$label = $val',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

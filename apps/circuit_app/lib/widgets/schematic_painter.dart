@@ -182,12 +182,15 @@ class SchematicPainter extends CustomPainter {
     final isSelected = part.id == selectedPartId;
     final isHighlighted = highlightedPartIds.contains(part.id);
     final isError = errorIds.contains(part.id);
+    final isMissingValue = part.type != PartType.gnd && part.value == null;
 
     final accent = isError
         ? colorScheme.error
-        : (isSelected || isHighlighted)
-            ? colorScheme.primary
-            : const Color(0xFF1E3A5F);
+        : isMissingValue
+            ? const Color(0xFFD97706)
+            : (isSelected || isHighlighted)
+                ? colorScheme.primary
+                : const Color(0xFF1E3A5F);
 
     if (part.type == PartType.gnd) {
       _drawGround(canvas, geometry.toOffset(part.pins[0]), accent, isSelected);
@@ -202,7 +205,9 @@ class SchematicPainter extends CustomPainter {
     if (dist < 1e-3) return;
     final angle = math.atan2(diff.dy, diff.dx);
 
-    final strokeWidth = (isSelected || isHighlighted || isError) ? 2.8 : 2.1;
+    final strokeWidth = (isSelected || isHighlighted || isError || isMissingValue)
+        ? 2.8
+        : 2.1;
     final bodyPaint = Paint()
       ..color = accent
       ..strokeWidth = strokeWidth
@@ -212,9 +217,11 @@ class SchematicPainter extends CustomPainter {
 
     final fillColor = isError
         ? colorScheme.errorContainer.withValues(alpha: 0.45)
-        : (isSelected || isHighlighted)
-            ? colorScheme.primaryContainer.withValues(alpha: 0.55)
-            : colorScheme.surface;
+        : isMissingValue
+            ? const Color(0xFFFEF3C7)
+            : (isSelected || isHighlighted)
+                ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+                : colorScheme.surface;
 
     final halfBody = math.min(24.0, dist * 0.36);
 
@@ -222,8 +229,8 @@ class SchematicPainter extends CustomPainter {
     canvas.translate(mid.dx, mid.dy);
     canvas.rotate(angle);
 
-    // Selection glow halo.
-    if (isSelected || isHighlighted || isError) {
+    // Selection or warning glow halo.
+    if (isSelected || isHighlighted || isError || isMissingValue) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(
@@ -441,7 +448,7 @@ class SchematicPainter extends CustomPainter {
     if (ctrl.isCurrent) {
       return '$base·I(${ctrl.current})';
     }
-    return '$base·Vctrl';
+    return '$base·${formatVoltageControlSummary(ctrl.voltage!)}';
   }
 
   void _drawNodeBadges(Canvas canvas) {

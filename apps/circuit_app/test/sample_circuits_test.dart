@@ -74,4 +74,23 @@ void main() {
     expect(currents['F1'], closeTo(0.010, 1e-9));
     expect(voltages['3'], closeTo(5.0, 1e-9));
   });
+
+  test('thevenin_divider preset computes exact query answers', () {
+    final preset = sampleCircuits.firstWhere((p) => p.id == 'thevenin_divider');
+    final result = CircuitAnalysisResult.analyze(preset.schematic);
+    expect(result.isValid, isTrue);
+    expect(result.queryAnswers.length, 3);
+
+    final vAns = result.queryAnswers[0] as VoltageAnswer;
+    expect(vAns.voltage, closeTo(30.0 / 11.0, 1e-9));
+
+    final thAns = result.queryAnswers[1] as TheveninAnswer;
+    expect(thAns.vth, closeTo(6.0, 1e-9));
+    expect(thAns.isc, closeTo(0.005, 1e-9));
+    expect(thAns.rth, closeTo(1200.0, 1e-9));
+
+    final nrAns = result.queryAnswers[2] as NortonAnswer;
+    expect(nrAns.isc, closeTo(0.005, 1e-9));
+    expect(nrAns.rth, closeTo(1200.0, 1e-9));
+  });
 }

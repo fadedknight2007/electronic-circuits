@@ -199,13 +199,97 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
-  void _deletePart(String partId) {
-    try {
+  Future<void> _deletePart(String partId) async {
+    final impact = SchematicEditor.analyzeDeletion(_schematic, partId);
+    if (!impact.hasReferences) {
       _applySchematic(SchematicEditor.removePart(_schematic, partId));
       _showSnack('المان $partId حذف شد.');
-    } on FormatException catch (e) {
-      _showSnack(e.message, isError: true);
+      return;
     }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 22),
+              SizedBox(width: 8),
+              Text('تایید حذف المان وابسته‌دار', style: TextStyle(fontSize: 16)),
+            ],
+          ),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'با حذف "$partId"، موارد زیر که به آن ارجاع می‌دهند نیز حذف خواهند شد:',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                if (impact.dependentPartIds.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'منابع وابسته:',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 4),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final id in impact.dependentPartIds)
+                          Chip(
+                            label: Text(id, style: const TextStyle(fontSize: 12)),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (impact.affectedQueries.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'پرسش‌های مدار:',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final q in impact.affectedQueries)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        '• ${formatSchematicQuery(q)}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const Text('حذف همه موارد مرتبط'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!mounted || confirmed != true) return;
+    _applySchematic(SchematicEditor.removePartCascade(_schematic, partId));
+    _showSnack('المان $partId و ارجاع‌های مرتبط با آن حذف شدند.');
   }
 
   Future<void> _openPartInspector(SchematicPart part) async {
@@ -402,7 +486,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _SelectedPartBar(
               part: selectedPart,
               onEdit: () => _openPartInspector(selectedPart),
-              onSwap: selectedPart.pins.length == 2
+              onSwap: selectedPart.type.pinCount == 2
                   ? () => _applySchematic(
                         SchematicEditor.swapPartPins(_schematic, selectedPart.id),
                       )
