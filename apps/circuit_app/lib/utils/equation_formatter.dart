@@ -60,6 +60,16 @@ String formatCurrent(double amps) => formatEngineering(amps, 'A');
 String formatResistance(double ohms) => formatEngineering(ohms, 'Ω');
 String formatPower(double watts) => formatEngineering(watts, 'W');
 
+/// Short Persian note shown alongside negative current values.
+const String kNegativeCurrentNote = 'جهت واقعی خلاف پیکان مرجع';
+
+/// Returns `true` when [amps] is strictly negative after cleaning tiny float
+/// noise around zero.
+bool isNegativeCurrent(double amps) {
+  final cleaned = cleanZero(amps);
+  return cleaned.isFinite && cleaned < 0.0;
+}
+
 String formatPartUnit(PartType type) {
   switch (type) {
     case PartType.r:
@@ -285,6 +295,36 @@ String formatVoltageControlSummary(List<PinRef> refs) {
     return 'V(${refs[0].part}.${refs[0].pin}−${refs[1].pin})';
   }
   return 'V(${refs.map(formatPinRef).join('−')})';
+}
+
+String queryKindLabel(QueryKind kind) {
+  switch (kind) {
+    case QueryKind.voltage:
+      return 'ولتاژ';
+    case QueryKind.current:
+      return 'جریان';
+    case QueryKind.power:
+      return 'توان';
+    case QueryKind.thevenin:
+      return 'معادل تونن';
+    case QueryKind.norton:
+      return 'معادل نورتون';
+  }
+}
+
+/// Pure LTR engineering specification string for a [SchematicQuery].
+String formatSchematicQuerySpec(SchematicQuery query) {
+  switch (query) {
+    case SchematicVoltageQuery(:final between):
+      return 'V(${formatPinRef(between[0])}, ${formatPinRef(between[1])})';
+    case SchematicCurrentQuery(:final element):
+      return 'I($element)';
+    case SchematicPowerQuery(:final element):
+      return 'P($element)';
+    case SchematicTheveninQuery(:final port):
+    case SchematicNortonQuery(:final port):
+      return 'port (${formatPinRef(port[0])}, ${formatPinRef(port[1])})';
+  }
 }
 
 String formatSchematicQuery(SchematicQuery query) {

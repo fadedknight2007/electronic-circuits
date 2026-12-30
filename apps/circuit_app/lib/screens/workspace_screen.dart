@@ -5,11 +5,13 @@ import '../data/sample_circuits.dart';
 import '../state/circuit_analysis.dart';
 import '../state/schematic_editor.dart';
 import '../utils/equation_formatter.dart';
+import '../utils/typography.dart';
 import '../widgets/editor_toolbar.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/explanation_panel.dart';
 import '../widgets/json_io_dialog.dart';
 import '../widgets/part_inspector_dialog.dart';
+import '../widgets/query_manager_sheet.dart';
 import '../widgets/results_panel.dart';
 import '../widgets/schematic_canvas.dart';
 
@@ -30,6 +32,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   EditorTool _activeTool = EditorTool.select;
   bool _hasCustomEdits = false;
   bool _showNodeBadges = true;
+  bool _showReferenceArrows = true;
 
   String? _selectedPartId;
   int? _activeStepIndex;
@@ -270,9 +273,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   for (final q in impact.affectedQueries)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '• ${formatSchematicQuery(q)}',
-                        style: const TextStyle(fontSize: 12),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '• ${queryKindLabel(q.kind)}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              formatSchematicQuerySpec(q),
+                              style: engineeringTextStyle(
+                                fontSize: 11.5,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                 ],
@@ -326,6 +346,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!mounted || imported == null) return;
     _applySchematic(imported, refitCanvas: true);
     _showSnack('مدار از JSON بارگذاری و تحلیل شد.');
+  }
+
+  Future<void> _openQueryManager() async {
+    await showQueryManagerSheet(
+      context,
+      schematic: _schematic,
+      onAdd: (query) => _applySchematic(
+        SchematicEditor.addQuery(_schematic, query),
+      ),
+      onUpdate: (index, query) => _applySchematic(
+        SchematicEditor.updateQueryAt(_schematic, index, query),
+      ),
+      onDelete: (index) => _applySchematic(
+        SchematicEditor.removeQueryAt(_schematic, index),
+      ),
+    );
   }
 
   @override
@@ -393,11 +429,37 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   onSelected: (value) {
                     if (value == 'toggle_badges') {
                       setState(() => _showNodeBadges = !_showNodeBadges);
+                    } else if (value == 'toggle_arrows') {
+                      setState(
+                        () => _showReferenceArrows = !_showReferenceArrows,
+                      );
                     } else if (value == 'json_io') {
                       _openJsonIo();
                     }
                   },
                   itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'toggle_arrows',
+                      child: Row(
+                        children: [
+                          Icon(
+                            _showReferenceArrows
+                                ? Icons.trending_flat_rounded
+                                : Icons.horizontal_rule_rounded,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              _showReferenceArrows
+                                  ? 'مخفی کردن پیکان‌های مرجع'
+                                  : 'نمایش پیکان‌های مرجع',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     PopupMenuItem<String>(
                       value: 'toggle_badges',
                       child: Row(
@@ -462,6 +524,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   tooltip: 'ورود / خروج JSON',
                   icon: const Icon(Icons.data_object_rounded),
                   onPressed: _openJsonIo,
+                ),
+                IconButton(
+                  tooltip: _showReferenceArrows
+                      ? 'مخفی کردن پیکان‌های مرجع'
+                      : 'نمایش پیکان‌های مرجع',
+                  isSelected: _showReferenceArrows,
+                  selectedIcon: const Icon(Icons.trending_flat_rounded),
+                  icon: const Icon(Icons.horizontal_rule_rounded),
+                  onPressed: () => setState(
+                    () => _showReferenceArrows = !_showReferenceArrows,
+                  ),
                 ),
                 IconButton(
                   tooltip: _showNodeBadges
@@ -547,6 +620,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             onUndo: _undo,
             onClear: _clearCircuit,
             onImportExportJson: _openJsonIo,
+            onManageQueries: _openQueryManager,
           ),
       ],
     );
@@ -579,6 +653,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               activeTool: _activeTool,
               editMode: _editMode,
               showNodeBadges: _showNodeBadges,
+              showReferenceArrows: _showReferenceArrows,
               fitKey: _canvasFitVersion,
               onPartSelected: _handlePartSelected,
               onNodeSelected: _handleNodeSelected,
@@ -637,10 +712,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               children: [
                 ResultsPanel(
                   analysis: _analysis,
+                  queryCount: _schematic.queries.length,
                   selectedPartId: _selectedPartId,
                   highlightedNodes: _highlightedNodes,
                   onPartTap: _handlePartSelected,
                   onNodeTap: _handleNodeSelected,
+                  onManageQueries: _openQueryManager,
                 ),
                 ExplanationPanel(
                   analysis: _analysis,
@@ -710,10 +787,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 _buildCanvasArea(preset, isNarrow: isNarrow),
                 ResultsPanel(
                   analysis: _analysis,
+                  queryCount: _schematic.queries.length,
                   selectedPartId: _selectedPartId,
                   highlightedNodes: _highlightedNodes,
                   onPartTap: _handlePartSelected,
                   onNodeTap: _handleNodeSelected,
+                  onManageQueries: _openQueryManager,
                 ),
                 ExplanationPanel(
                   analysis: _analysis,
@@ -824,9 +903,8 @@ class _SelectedPartBar extends StatelessWidget {
                     textDirection: TextDirection.ltr,
                     child: Text(
                       specText,
-                      style: TextStyle(
+                      style: engineeringTextStyle(
                         fontWeight: FontWeight.w700,
-                        fontFamily: 'monospace',
                         color: colorScheme.primary,
                         fontSize: 13,
                       ),
@@ -871,9 +949,8 @@ class _SelectedPartBar extends StatelessWidget {
                             textDirection: TextDirection.ltr,
                             child: Text(
                               specText,
-                              style: TextStyle(
+                              style: engineeringTextStyle(
                                 fontWeight: FontWeight.w700,
-                                fontFamily: 'monospace',
                                 color: colorScheme.primary,
                                 fontSize: 13,
                               ),

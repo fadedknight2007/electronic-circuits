@@ -3,30 +3,42 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/circuit_analysis.dart';
 import '../utils/equation_formatter.dart';
+import '../utils/typography.dart';
+import 'auxiliary_explain_sheet.dart';
 import 'error_banner.dart';
 
 class ResultsPanel extends StatelessWidget {
   const ResultsPanel({
     super.key,
     required this.analysis,
+    this.queryCount = 0,
     this.selectedPartId,
     this.highlightedNodes = const {},
     this.onPartTap,
     this.onNodeTap,
+    this.onManageQueries,
   });
 
   final CircuitAnalysisResult analysis;
+  final int queryCount;
   final String? selectedPartId;
   final Set<String> highlightedNodes;
   final ValueChanged<String>? onPartTap;
   final ValueChanged<String>? onNodeTap;
+  final VoidCallback? onManageQueries;
 
   @override
   Widget build(BuildContext context) {
     final hasQueries = analysis.queryAnswers.isNotEmpty ||
         analysis.queryErrorTitle != null;
+    final colorScheme = Theme.of(context).colorScheme;
+    final netlist = analysis.netlist;
+    final solution = analysis.solution;
+    final nodes = solution != null
+        ? (solution.nodeVoltages.keys.toList()..sort(_compareNodeNames))
+        : const <String>[];
 
-    if (!analysis.isValid && !hasQueries) {
+    if (!analysis.isValid && !hasQueries && onManageQueries == null) {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: ErrorBanner(
@@ -36,13 +48,6 @@ class ResultsPanel extends StatelessWidget {
         ),
       );
     }
-
-    final colorScheme = Theme.of(context).colorScheme;
-    final netlist = analysis.netlist;
-    final solution = analysis.solution;
-    final nodes = solution != null
-        ? (solution.nodeVoltages.keys.toList()..sort(_compareNodeNames))
-        : const <String>[];
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -55,12 +60,38 @@ class ResultsPanel extends StatelessWidget {
           ),
           const SizedBox(height: 14),
         ],
-        if (hasQueries) ...[
-          Text(
-            'پاسخ پرسش‌ها و معادل تونن/نورتون',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+        if (hasQueries || onManageQueries != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  hasQueries
+                      ? 'پاسخ پرسش‌ها و معادل تونن/نورتون'
+                      : 'پرسش‌های مدار',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                 ),
+              ),
+              if (onManageQueries != null)
+                FilledButton.tonalIcon(
+                  onPressed: onManageQueries,
+                  icon: const Icon(Icons.manage_search_rounded, size: 17),
+                  label: Text(
+                    queryCount > 0
+                        ? 'مدیریت پرسش‌ها ($queryCount)'
+                        : 'مدیریت پرسش‌ها',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           if (analysis.queryErrorTitle != null)
@@ -69,7 +100,7 @@ class ResultsPanel extends StatelessWidget {
               message: analysis.queryErrorMessage ?? '',
               involvedIds: analysis.queryErrorIds,
             )
-          else
+          else if (analysis.queryAnswers.isNotEmpty)
             Column(
               children: [
                 for (final ans in analysis.queryAnswers)
@@ -78,6 +109,24 @@ class ResultsPanel extends StatelessWidget {
                     child: _QueryAnswerCard(answer: ans),
                   ),
               ],
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+              ),
+              child: Text(
+                'برای محاسبه ولتاژ دو نقطه، جریان/توان یک شاخه یا معادل تونن و نورتون از «مدیریت پرسش‌ها» استفاده کنید.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
           const SizedBox(height: 14),
         ],
@@ -125,7 +174,7 @@ class ResultsPanel extends StatelessWidget {
               child: DataTable(
                 headingRowHeight: 40,
                 dataRowMinHeight: 40,
-                dataRowMaxHeight: 46,
+                dataRowMaxHeight: double.infinity,
                 columnSpacing: 18,
                 horizontalMargin: 12,
                 headingRowColor: WidgetStatePropertyAll(
@@ -189,10 +238,7 @@ class ResultsPanel extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: Text(
               element.id,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontFamily: 'monospace',
-              ),
+              style: engineeringTextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ),
@@ -201,7 +247,7 @@ class ResultsPanel extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: Text(
               element.type.jsonName,
-              style: TextStyle(
+              style: engineeringTextStyle(
                 fontSize: 12,
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -209,11 +255,29 @@ class ResultsPanel extends StatelessWidget {
           ),
         ),
         DataCell(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Text(
-              formatCurrent(current),
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    formatCurrent(current),
+                    style: engineeringTextStyle(fontSize: 12.5),
+                  ),
+                ),
+                if (isNegativeCurrent(current))
+                  const Text(
+                    kNegativeCurrentNote,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Color(0xFFB45309),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -222,7 +286,7 @@ class ResultsPanel extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: Text(
               formatPower(power),
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+              style: engineeringTextStyle(fontSize: 12.5),
             ),
           ),
         ),
@@ -285,6 +349,7 @@ class _QueryAnswerCard extends StatelessWidget {
           title: 'جریان شاخه',
           keyText: 'I($element)',
           valueText: formatCurrent(current),
+          note: isNegativeCurrent(current) ? kNegativeCurrentNote : null,
           bg: cardBg,
           border: cardBorder,
         );
@@ -303,27 +368,37 @@ class _QueryAnswerCard extends StatelessWidget {
           title: 'معادل تونن (Thevenin)',
           port: port,
           exclude: exclude,
+          result: result,
           metrics: [
             ('Vth', _formatNullable(result.vth, formatVoltage)),
             ('Isc', _formatNullable(result.isc, formatCurrent)),
             ('Rth', _formatNullable(result.rth, formatResistance)),
           ],
+          negativeCurrentNote:
+              result.isc != null && isNegativeCurrent(result.isc!)
+                  ? 'جهت واقعی Isc خلاف پیکان مرجع'
+                  : null,
         );
       case core.NortonAnswer(
           :final port,
           :final exclude,
           :final isc,
           :final rth,
+          :final result,
         ):
         return _equivalentCard(
           context,
           title: 'معادل نورتون (Norton)',
           port: port,
           exclude: exclude,
+          result: result,
           metrics: [
             ('Isc', _formatNullable(isc, formatCurrent)),
             ('Rth', _formatNullable(rth, formatResistance)),
           ],
+          negativeCurrentNote: isc != null && isNegativeCurrent(isc)
+              ? 'جهت واقعی Isc خلاف پیکان مرجع'
+              : null,
         );
     }
   }
@@ -333,6 +408,7 @@ class _QueryAnswerCard extends StatelessWidget {
     required String title,
     required String keyText,
     required String valueText,
+    String? note,
     required Color bg,
     required Color border,
   }) {
@@ -344,45 +420,71 @@ class _QueryAnswerCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 12,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        keyText,
+                        style: engineeringTextStyle(
+                          fontSize: 11.5,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  valueText,
+                  style: engineeringTextStyle(
                     fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: colorScheme.primary,
                   ),
                 ),
-                Directionality(
-                  textDirection: TextDirection.ltr,
+              ),
+            ],
+          ),
+          if (note != null) ...[
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                const Icon(
+                  Icons.swap_horiz_rounded,
+                  size: 14,
+                  color: Color(0xFFB45309),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
                   child: Text(
-                    keyText,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11.5,
-                      color: colorScheme.onSurfaceVariant,
+                    note,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFB45309),
                     ),
                   ),
                 ),
               ],
             ),
-          ),
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Text(
-              valueText,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w700,
-                fontSize: 13.5,
-                color: colorScheme.primary,
-              ),
-            ),
-          ),
+          ],
         ],
       ),
     );
@@ -393,7 +495,9 @@ class _QueryAnswerCard extends StatelessWidget {
     required String title,
     required List<String> port,
     required List<String> exclude,
+    required core.TheveninResult result,
     required List<(String, String)> metrics,
+    String? negativeCurrentNote,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
@@ -425,8 +529,7 @@ class _QueryAnswerCard extends StatelessWidget {
                 textDirection: TextDirection.ltr,
                 child: Text(
                   'port (${port[0]}, ${port[1]})',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
+                  style: engineeringTextStyle(
                     fontSize: 11.5,
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -435,13 +538,43 @@ class _QueryAnswerCard extends StatelessWidget {
             ],
           ),
           if (exclude.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'بار حذف‌شده: ${exclude.join('، ')}',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: colorScheme.onSurfaceVariant,
-              ),
+            const SizedBox(height: 5),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'بار حذف‌شده:',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                for (final id in exclude)
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: colorScheme.outlineVariant),
+                      ),
+                      child: Text(
+                        id,
+                        style: engineeringTextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ],
           const SizedBox(height: 8),
@@ -464,8 +597,7 @@ class _QueryAnswerCard extends StatelessWidget {
                     textDirection: TextDirection.ltr,
                     child: Text(
                       '$label = $val',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
+                      style: engineeringTextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 12.5,
                       ),
@@ -474,7 +606,112 @@ class _QueryAnswerCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (negativeCurrentNote != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(
+                  Icons.swap_horiz_rounded,
+                  size: 14,
+                  color: Color(0xFFB45309),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    negativeCurrentNote,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFB45309),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _AuxExplainButton(
+                label: 'مراحل مدار باز',
+                available: result.vth != null,
+                onPressed: () => showAuxiliaryExplainSheet(
+                  context,
+                  kind: AuxiliaryCircuitKind.openCircuit,
+                  result: result,
+                  port: port,
+                ),
+              ),
+              _AuxExplainButton(
+                label: 'مراحل اتصال کوتاه',
+                available: result.isc != null,
+                onPressed: () => showAuxiliaryExplainSheet(
+                  context,
+                  kind: AuxiliaryCircuitKind.shortCircuit,
+                  result: result,
+                  port: port,
+                ),
+              ),
+              _AuxExplainButton(
+                label: 'مراحل منبع تست',
+                available: result.rth != null,
+                onPressed: () => showAuxiliaryExplainSheet(
+                  context,
+                  kind: AuxiliaryCircuitKind.testSource,
+                  result: result,
+                  port: port,
+                ),
+              ),
+            ],
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _AuxExplainButton extends StatelessWidget {
+  const _AuxExplainButton({
+    required this.label,
+    required this.available,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool available;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(
+        available ? Icons.school_outlined : Icons.error_outline_rounded,
+        size: 14,
+        color: available ? colorScheme.tertiary : colorScheme.error,
+      ),
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: available ? colorScheme.onSurface : colorScheme.error,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: colorScheme.surface.withValues(alpha: 0.85),
+        side: BorderSide(
+          color: available
+              ? colorScheme.outlineVariant
+              : colorScheme.error.withValues(alpha: 0.45),
+        ),
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        minimumSize: const Size(0, 32),
       ),
     );
   }
@@ -522,7 +759,7 @@ class _NodeVoltageChip extends StatelessWidget {
             children: [
               Text(
                 isGround ? 'GND ($node)' : 'N$node',
-                style: TextStyle(
+                style: engineeringTextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: colorScheme.primary,
@@ -531,10 +768,9 @@ class _NodeVoltageChip extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 formatVoltage(voltage),
-                style: const TextStyle(
+                style: engineeringTextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  fontFamily: 'monospace',
                 ),
               ),
             ],
@@ -595,10 +831,9 @@ class _PowerBalanceCard extends StatelessWidget {
             textDirection: TextDirection.ltr,
             child: Text(
               'ΣP = ${formatPower(analysis.totalPower)}',
-              style: TextStyle(
+              style: engineeringTextStyle(
                 color: color,
                 fontWeight: FontWeight.w700,
-                fontFamily: 'monospace',
                 fontSize: 12.5,
               ),
             ),

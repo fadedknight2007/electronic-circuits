@@ -11,6 +11,7 @@ class EditorToolbar extends StatelessWidget {
     required this.onUndo,
     required this.onClear,
     required this.onImportExportJson,
+    this.onManageQueries,
   });
 
   final EditorTool activeTool;
@@ -19,6 +20,7 @@ class EditorToolbar extends StatelessWidget {
   final VoidCallback onUndo;
   final VoidCallback onClear;
   final VoidCallback onImportExportJson;
+  final VoidCallback? onManageQueries;
 
   static const List<(EditorTool, String, IconData)> _tools = [
     (EditorTool.select, 'انتخاب', Icons.near_me_outlined),
@@ -105,6 +107,13 @@ class EditorToolbar extends StatelessWidget {
                 onPressed: canUndo ? onUndo : null,
                 visualDensity: VisualDensity.compact,
               ),
+              if (onManageQueries != null)
+                IconButton(
+                  tooltip: 'مدیریت پرسش‌ها',
+                  icon: const Icon(Icons.manage_search_rounded, size: 19),
+                  onPressed: onManageQueries,
+                  visualDensity: VisualDensity.compact,
+                ),
               IconButton(
                 tooltip: 'ورود / خروج JSON',
                 icon: const Icon(Icons.data_object_rounded, size: 19),

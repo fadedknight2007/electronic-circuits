@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../utils/typography.dart';
+
 class ErrorBanner extends StatelessWidget {
   const ErrorBanner({
     super.key,
@@ -81,11 +83,10 @@ class ErrorBanner extends StatelessWidget {
                       ),
                       child: Text(
                         id,
-                        style: TextStyle(
+                        style: engineeringTextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: colorScheme.error,
-                          fontFamily: 'monospace',
                         ),
                       ),
                     ),

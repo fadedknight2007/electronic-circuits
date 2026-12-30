@@ -196,4 +196,49 @@ void main() {
     expect(cleaned.parts.map((p) => p.id).toList(), equals(['G1']));
     expect(cleaned.queries, isEmpty);
   });
+
+  test('query CRUD helpers add, update, remove, and replace immutably', () {
+    var s = Schematic(
+      version: 2,
+      parts: [
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(0, 0), GridPoint(2, 0)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'G1',
+          type: PartType.gnd,
+          pins: const [GridPoint(2, 0)],
+        ),
+      ],
+      wires: const [],
+    );
+    final q1 = SchematicCurrentQuery('R1');
+    final q2 = SchematicPowerQuery('R1');
+    final q3 = SchematicVoltageQuery([
+      PinRef(part: 'R1', pin: 'a'),
+      PinRef(part: 'G1', pin: 'g'),
+    ]);
+
+    s = SchematicEditor.addQuery(s, q1);
+    expect(s.queries, equals([q1]));
+
+    s = SchematicEditor.addQuery(s, q2);
+    expect(s.queries, equals([q1, q2]));
+
+    s = SchematicEditor.updateQueryAt(s, 1, q3);
+    expect(s.queries, equals([q1, q3]));
+
+    // Out-of-bounds update/remove are safe no-ops
+    expect(SchematicEditor.updateQueryAt(s, 5, q2).queries, equals([q1, q3]));
+    expect(SchematicEditor.removeQueryAt(s, -1).queries, equals([q1, q3]));
+
+    s = SchematicEditor.removeQueryAt(s, 0);
+    expect(s.queries, equals([q3]));
+
+    s = SchematicEditor.replaceQueries(s, [q2, q1]);
+    expect(s.queries, equals([q2, q1]));
+  });
 }
