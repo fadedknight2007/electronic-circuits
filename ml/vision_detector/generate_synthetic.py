@@ -1493,7 +1493,12 @@ def build_crops_grid(
     return path
 
 
-def generate_dataset(out_dir: Path, count: int, seed: int) -> None:
+def generate_dataset(
+    out_dir: Path,
+    count: int,
+    seed: int,
+    split_counts: tuple[int, int, int] | None = None,
+) -> None:
     # Remove stale files from prior runs if regenerating in the same folder.
     for split in ("train", "val", "test"):
         for sub in ("images", "wire_masks", "vision_input"):
@@ -1507,11 +1512,22 @@ def generate_dataset(out_dir: Path, count: int, seed: int) -> None:
     font_paths = _discover_fonts()
     dir_q, unsup_q = _build_queues(count, seed)
 
-    n_train = max(1, int(round(count * 0.70)))
-    n_val = max(1, int(round(count * 0.15)))
-    n_test = max(1, count - n_train - n_val)
-    while n_train + n_val + n_test > count and n_train > 1:
-        n_train -= 1
+    if split_counts is not None:
+        n_train, n_val, n_test = split_counts
+        if n_train + n_val + n_test != count:
+            raise ValueError(
+                f"split_counts {split_counts} must sum to count ({count})."
+            )
+    elif count >= 1000:
+        n_train = int(round(count * 0.80))
+        n_val = int(round(count * 0.10))
+        n_test = count - n_train - n_val
+    else:
+        n_train = max(1, int(round(count * 0.70)))
+        n_val = max(1, int(round(count * 0.15)))
+        n_test = max(1, count - n_train - n_val)
+        while n_train + n_val + n_test > count and n_train > 1:
+            n_train -= 1
 
     split_plan = (["train"] * n_train) + (["val"] * n_val) + (["test"] * n_test)
     categories = [{"id": i, "name": name, "supercategory": "circuit"} for i, name in enumerate(CLASSES)]
@@ -1578,11 +1594,25 @@ def generate_dataset(out_dir: Path, count: int, seed: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate synthetic v1 22-class circuit dataset.")
-    parser.add_argument("--out-dir", type=Path, default=Path(__file__).with_name("data"))
+    parser.add_argument(
+        "--out-dir",
+        "--output-dir",
+        dest="out_dir",
+        type=Path,
+        default=Path(__file__).with_name("data"),
+    )
     parser.add_argument("--count", type=int, default=60)
     parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument(
+        "--split-counts",
+        nargs=3,
+        type=int,
+        metavar=("TRAIN", "VAL", "TEST"),
+        default=None,
+    )
     args = parser.parse_args()
-    generate_dataset(args.out_dir, args.count, args.seed)
+    split_counts = tuple(args.split_counts) if args.split_counts else None
+    generate_dataset(args.out_dir, args.count, args.seed, split_counts=split_counts)
 
 
 if __name__ == "__main__":
