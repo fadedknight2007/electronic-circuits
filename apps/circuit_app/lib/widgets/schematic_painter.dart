@@ -41,6 +41,139 @@ class SchematicPainter extends CustomPainter {
   final bool showGrid;
   final bool editMode;
 
+  /// Computes the tight visual bounding box in canvas coordinates covering
+  /// all wires, part symbols, part labels, ground drops, and node badges.
+  static Rect computeContentBounds({
+    required Schematic schematic,
+    required GridGeometry geometry,
+    Map<GridPoint, String>? nodeOfPoint,
+    Solution? solution,
+    bool showNodeBadges = true,
+  }) {
+    if (schematic.parts.isEmpty && schematic.wires.isEmpty) {
+      return Offset.zero & geometry.canvasSize;
+    }
+
+    double minX = double.infinity;
+    double minY = double.infinity;
+    double maxX = double.negativeInfinity;
+    double maxY = double.negativeInfinity;
+
+    void includeRect(Rect r) {
+      if (r.left < minX) minX = r.left;
+      if (r.top < minY) minY = r.top;
+      if (r.right > maxX) maxX = r.right;
+      if (r.bottom > maxY) maxY = r.bottom;
+    }
+
+    for (final wire in schematic.wires) {
+      for (final pt in wire) {
+        final p = geometry.toOffset(pt);
+        includeRect(Rect.fromCenter(center: p, width: 10, height: 10));
+      }
+    }
+
+    for (final part in schematic.parts) {
+      if (part.type == PartType.gnd) {
+        final p = geometry.toOffset(part.pins[0]);
+        includeRect(Rect.fromLTRB(p.dx - 16, p.dy - 4, p.dx + 16, p.dy + 26));
+        continue;
+      }
+
+      final a = geometry.toOffset(part.pins[0]);
+      final b = geometry.toOffset(part.pins[1]);
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+      final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
+
+      // Include pins and rotated symbol body halo.
+      includeRect(Rect.fromCenter(center: a, width: 12, height: 12));
+      includeRect(Rect.fromCenter(center: b, width: 12, height: 12));
+      includeRect(Rect.fromCenter(center: mid, width: 48, height: 48));
+
+      final valueText = _formatLabelValueText(part);
+      final maxChars = math.max(part.id.length, valueText.length);
+      final estTextWidth = math.max(30.0, maxChars * 6.8 + 8.0);
+
+      if (isHorizontal) {
+        includeRect(
+          Rect.fromLTRB(
+            mid.dx - estTextWidth / 2,
+            mid.dy - 38,
+            mid.dx + estTextWidth / 2,
+            mid.dy + 36,
+          ),
+        );
+      } else {
+        includeRect(
+          Rect.fromLTRB(
+            mid.dx - 24,
+            mid.dy - 24,
+            mid.dx + 28 + estTextWidth,
+            mid.dy + 24,
+          ),
+        );
+      }
+    }
+
+    if (showNodeBadges && nodeOfPoint != null) {
+      final repPoint = _representativeNodePoints(nodeOfPoint);
+      for (final entry in repPoint.entries) {
+        final node = entry.key;
+        final pos = geometry.toOffset(entry.value);
+        final voltage = solution?.nodeVoltages[node];
+        final text = voltage != null
+            ? 'N$node: ${formatVoltage(voltage)}'
+            : 'N$node';
+        final estWidth = text.length * 6.8 + 14.0;
+        const estHeight = 22.0;
+        final center = pos + const Offset(0, -18);
+        includeRect(
+          Rect.fromCenter(center: center, width: estWidth, height: estHeight),
+        );
+      }
+    }
+
+    if (!minX.isFinite || !minY.isFinite) {
+      return Offset.zero & geometry.canvasSize;
+    }
+
+    // Clamp modestly inside the canvas while still adding a small visual safety margin.
+    return Rect.fromLTRB(
+      math.max(0.0, minX - 4),
+      math.max(0.0, minY - 4),
+      math.min(geometry.canvasSize.width, maxX + 4),
+      math.min(geometry.canvasSize.height, maxY + 4),
+    );
+  }
+
+  static Map<String, GridPoint> _representativeNodePoints(
+    Map<GridPoint, String> mapping,
+  ) {
+    final repPoint = <String, GridPoint>{};
+    for (final entry in mapping.entries) {
+      final node = entry.value;
+      if (node == '0') continue;
+      final pt = entry.key;
+      final prev = repPoint[node];
+      if (prev == null ||
+          pt.y < prev.y ||
+          (pt.y == prev.y && pt.x < prev.x)) {
+        repPoint[node] = pt;
+      }
+    }
+    return repPoint;
+  }
+
+  static String _formatLabelValueText(SchematicPart part) {
+    final base = formatPartValue(part.type, part.value);
+    final ctrl = part.control;
+    if (ctrl == null) return base;
+    if (ctrl.isCurrent) {
+      return '$base·I(${ctrl.current})';
+    }
+    return '$base·${formatVoltageControlSummary(ctrl.voltage!)}';
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final bgPaint = Paint()..color = colorScheme.surface;
@@ -251,16 +384,51 @@ class SchematicPainter extends CustomPainter {
     switch (part.type) {
       case PartType.r:
         _drawResistorBody(canvas, halfBody, bodyPaint);
+        _drawResistorReferenceArrow(
+          canvas,
+          halfBody: halfBody,
+          halfDist: dist / 2,
+          accent: accent,
+          emphasize: isSelected || isHighlighted,
+        );
       case PartType.v:
-        _drawCircleSource(canvas, 20.0, fillColor, bodyPaint, isVoltage: true);
+        _drawCircleSource(
+          canvas,
+          20.0,
+          fillColor,
+          bodyPaint,
+          angle: angle,
+          isVoltage: true,
+        );
       case PartType.i:
-        _drawCircleSource(canvas, 20.0, fillColor, bodyPaint, isVoltage: false);
+        _drawCircleSource(
+          canvas,
+          20.0,
+          fillColor,
+          bodyPaint,
+          angle: angle,
+          isVoltage: false,
+        );
       case PartType.vcvs:
       case PartType.ccvs:
-        _drawDiamondSource(canvas, 22.0, fillColor, bodyPaint, isVoltage: true);
+        _drawDiamondSource(
+          canvas,
+          22.0,
+          fillColor,
+          bodyPaint,
+          angle: angle,
+          isVoltage: true,
+        );
       case PartType.vccs:
       case PartType.cccs:
-        _drawDiamondSource(canvas, 22.0, fillColor, bodyPaint, isVoltage: false);
+        _drawDiamondSource(
+          canvas,
+          22.0,
+          fillColor,
+          bodyPaint,
+          angle: angle,
+          isVoltage: false,
+        );
       case PartType.gnd:
         break;
     }
@@ -272,6 +440,12 @@ class SchematicPainter extends CustomPainter {
       final pinPaint = Paint()..color = accent;
       canvas.drawCircle(a, 3.5, pinPaint);
       canvas.drawCircle(b, 3.5, pinPaint);
+    }
+
+    // Show crisp passive polarity (+ / -) marks when a resistor is selected
+    // or being edited so swapping pins gives immediate visual feedback.
+    if (part.type == PartType.r && (isSelected || isHighlighted)) {
+      _drawPinPolarityBadges(canvas, a, b, accent);
     }
 
     // Label ID and value neatly outside the symbol.
@@ -292,17 +466,69 @@ class SchematicPainter extends CustomPainter {
     canvas.drawPath(path, paint);
   }
 
+  void _drawResistorReferenceArrow(
+    Canvas canvas, {
+    required double halfBody,
+    required double halfDist,
+    required Color accent,
+    required bool emphasize,
+  }) {
+    final leadLen = halfDist - halfBody;
+    if (leadLen < 12) return;
+    final tipX = halfBody + leadLen * 0.56;
+    final chevronPaint = Paint()
+      ..color = accent.withValues(alpha: emphasize ? 0.9 : 0.48)
+      ..strokeWidth = emphasize ? 1.8 : 1.35
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    const wingX = 4.2;
+    const wingY = 3.4;
+    canvas.drawLine(
+      Offset(tipX - wingX, -wingY),
+      Offset(tipX, 0),
+      chevronPaint,
+    );
+    canvas.drawLine(
+      Offset(tipX - wingX, wingY),
+      Offset(tipX, 0),
+      chevronPaint,
+    );
+  }
+
+  void _drawPinPolarityBadges(
+    Canvas canvas,
+    Offset a,
+    Offset b,
+    Color accent,
+  ) {
+    final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
+    final offset = isHorizontal ? const Offset(0, -11) : const Offset(-11, 0);
+    final signPaint = Paint()
+      ..color = accent
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    const s = 3.4;
+    final pa = a + offset;
+    final pb = b + offset;
+    // + at pin a
+    canvas.drawLine(pa + const Offset(-s, 0), pa + const Offset(s, 0), signPaint);
+    canvas.drawLine(pa + const Offset(0, -s), pa + const Offset(0, s), signPaint);
+    // − at pin b
+    canvas.drawLine(pb + const Offset(-s, 0), pb + const Offset(s, 0), signPaint);
+  }
+
   void _drawCircleSource(
     Canvas canvas,
     double radius,
     Color fillColor,
     Paint paint, {
+    required double angle,
     required bool isVoltage,
   }) {
     canvas.drawCircle(Offset.zero, radius, Paint()..color = fillColor);
     canvas.drawCircle(Offset.zero, radius, paint);
     if (isVoltage) {
-      _drawPlusMinus(canvas, radius * 0.48, paint);
+      _drawPlusMinus(canvas, radius * 0.48, angle, paint);
     } else {
       _drawArrow(canvas, radius * 0.55, paint);
     }
@@ -313,6 +539,7 @@ class SchematicPainter extends CustomPainter {
     double radius,
     Color fillColor,
     Paint paint, {
+    required double angle,
     required bool isVoltage,
   }) {
     final path = Path()
@@ -324,24 +551,35 @@ class SchematicPainter extends CustomPainter {
     canvas.drawPath(path, Paint()..color = fillColor);
     canvas.drawPath(path, paint);
     if (isVoltage) {
-      _drawPlusMinus(canvas, radius * 0.42, paint);
+      _drawPlusMinus(canvas, radius * 0.42, angle, paint);
     } else {
       _drawArrow(canvas, radius * 0.48, paint);
     }
   }
 
-  void _drawPlusMinus(Canvas canvas, double offset, Paint paint) {
+  void _drawPlusMinus(
+    Canvas canvas,
+    double offset,
+    double angle,
+    Paint paint,
+  ) {
     // Remember pin 0 is at -dist/2 (+ terminal) and pin 1 is at +dist/2 (- terminal).
     final signPaint = Paint()
       ..color = paint.color
       ..strokeWidth = 1.9
       ..strokeCap = StrokeCap.round;
     const s = 4.5;
-    // Plus at -offset
+    // Plus at -offset (rotation-invariant).
     canvas.drawLine(Offset(-offset - s, 0), Offset(-offset + s, 0), signPaint);
     canvas.drawLine(Offset(-offset, -s), Offset(-offset, s), signPaint);
-    // Minus at +offset (perpendicular to lead? Keep bar aligned nicely)
-    canvas.drawLine(Offset(offset, -s), Offset(offset, s), signPaint);
+    // Minus at +offset kept visually horizontal in screen coordinates.
+    final dx = math.cos(angle) * s;
+    final dy = -math.sin(angle) * s;
+    canvas.drawLine(
+      Offset(offset - dx, -dy),
+      Offset(offset + dx, dy),
+      signPaint,
+    );
   }
 
   void _drawArrow(Canvas canvas, double halfLen, Paint paint) {
@@ -391,7 +629,7 @@ class SchematicPainter extends CustomPainter {
     Color accent,
   ) {
     final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
-    final valueText = _labelValueText(part);
+    final valueText = _formatLabelValueText(part);
     final labelOffset = isHorizontal
         ? Offset(mid.dx, mid.dy - 28)
         : Offset(mid.dx + 28, mid.dy);
@@ -441,31 +679,8 @@ class SchematicPainter extends CustomPainter {
     }
   }
 
-  String _labelValueText(SchematicPart part) {
-    final base = formatPartValue(part.type, part.value);
-    final ctrl = part.control;
-    if (ctrl == null) return base;
-    if (ctrl.isCurrent) {
-      return '$base·I(${ctrl.current})';
-    }
-    return '$base·${formatVoltageControlSummary(ctrl.voltage!)}';
-  }
-
   void _drawNodeBadges(Canvas canvas) {
-    final mapping = nodeOfPoint!;
-    // Pick one representative point per node (prefer topmost-leftmost corner/pin).
-    final repPoint = <String, GridPoint>{};
-    for (final entry in mapping.entries) {
-      final node = entry.value;
-      if (node == '0') continue;
-      final pt = entry.key;
-      final prev = repPoint[node];
-      if (prev == null ||
-          pt.y < prev.y ||
-          (pt.y == prev.y && pt.x < prev.x)) {
-        repPoint[node] = pt;
-      }
-    }
+    final repPoint = _representativeNodePoints(nodeOfPoint!);
 
     for (final entry in repPoint.entries) {
       final node = entry.key;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -60,6 +62,7 @@ class SchematicCanvas extends StatefulWidget {
     this.activeTool = EditorTool.select,
     this.editMode = false,
     this.showNodeBadges = true,
+    this.fitKey,
     this.onPartSelected,
     this.onNodeSelected,
     this.onGridTap,
@@ -78,6 +81,9 @@ class SchematicCanvas extends StatefulWidget {
   final EditorTool activeTool;
   final bool editMode;
   final bool showNodeBadges;
+  /// When this value changes (e.g. preset switch or JSON import), the viewport
+  /// automatically re-fits the schematic to the available space.
+  final Object? fitKey;
   final ValueChanged<String?>? onPartSelected;
   final ValueChanged<String?>? onNodeSelected;
   final ValueChanged<GridPoint>? onGridTap;
@@ -92,10 +98,20 @@ class SchematicCanvas extends StatefulWidget {
 }
 
 class _SchematicCanvasState extends State<SchematicCanvas> {
+  static const EdgeInsets _fitPadding = EdgeInsets.fromLTRB(16, 20, 16, 16);
+
   final TransformationController _transformController =
       TransformationController();
   GridPoint? _hoverPoint;
   GridPoint? _draftStart;
+
+  Size? _lastViewportSize;
+  Object? _lastFitKey;
+  bool _needsFit = true;
+  bool _fitScheduled = false;
+  Size? _pendingViewportSize;
+  Rect? _pendingContentBounds;
+  Rect? _latestContentBounds;
 
   @override
   void didUpdateWidget(covariant SchematicCanvas oldWidget) {
@@ -103,6 +119,9 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     if (oldWidget.activeTool != widget.activeTool ||
         oldWidget.editMode != widget.editMode) {
       _draftStart = null;
+    }
+    if (oldWidget.fitKey != widget.fitKey) {
+      _needsFit = true;
     }
   }
 
@@ -112,8 +131,53 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     super.dispose();
   }
 
+  double _computeFitScale(Size viewportSize, Rect contentBounds) {
+    final availW = math.max(1.0, viewportSize.width - _fitPadding.horizontal);
+    final availH = math.max(1.0, viewportSize.height - _fitPadding.vertical);
+    final contentW = math.max(1.0, contentBounds.width);
+    final contentH = math.max(1.0, contentBounds.height);
+    return math.min(1.0, math.min(availW / contentW, availH / contentH));
+  }
+
+  Matrix4 _computeFitTransform(Size viewportSize, Rect contentBounds) {
+    final scale = _computeFitScale(viewportSize, contentBounds);
+    final tx = _fitPadding.left +
+        (viewportSize.width - _fitPadding.horizontal - contentBounds.width * scale) / 2 -
+        contentBounds.left * scale;
+    final ty = _fitPadding.top +
+        (viewportSize.height - _fitPadding.vertical - contentBounds.height * scale) / 2 -
+        contentBounds.top * scale;
+    return Matrix4.identity()
+      ..setEntry(0, 0, scale)
+      ..setEntry(1, 1, scale)
+      ..setEntry(2, 2, 1.0)
+      ..setEntry(0, 3, tx)
+      ..setEntry(1, 3, ty);
+  }
+
+  void _scheduleAutoFit(Size viewportSize, Rect contentBounds) {
+    _pendingViewportSize = viewportSize;
+    _pendingContentBounds = contentBounds;
+    if (_fitScheduled) return;
+    _fitScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fitScheduled = false;
+      if (!mounted) return;
+      final size = _pendingViewportSize;
+      final bounds = _pendingContentBounds;
+      if (size == null || bounds == null) return;
+      _transformController.value = _computeFitTransform(size, bounds);
+    });
+  }
+
   void _resetZoom() {
-    _transformController.value = Matrix4.identity();
+    final size = _lastViewportSize;
+    final bounds = _latestContentBounds;
+    if (size == null || bounds == null) {
+      _transformController.value = Matrix4.identity();
+      return;
+    }
+    _transformController.value = _computeFitTransform(size, bounds);
   }
 
   SchematicPart? _hitTestPart(Offset position, GridGeometry geometry) {
@@ -232,6 +296,15 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
         ? orthogonalPath(_draftStart!, _hoverPoint!)
         : const <GridPoint>[];
 
+    final contentBounds = SchematicPainter.computeContentBounds(
+      schematic: widget.schematic,
+      geometry: geometry,
+      nodeOfPoint: widget.nodeOfPoint,
+      solution: widget.solution,
+      showNodeBadges: widget.showNodeBadges,
+    );
+    _latestContentBounds = contentBounds;
+
     final painter = SchematicPainter(
       schematic: widget.schematic,
       geometry: geometry,
@@ -264,53 +337,80 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: InteractiveViewer(
-                  transformationController: _transformController,
-                  constrained: false,
-                  boundaryMargin: const EdgeInsets.all(180),
-                  minScale: 0.4,
-                  maxScale: 3.0,
-                  child: MouseRegion(
-                    cursor: widget.editMode &&
-                            widget.activeTool != EditorTool.select
-                        ? SystemMouseCursors.precise
-                        : SystemMouseCursors.grab,
-                    onHover: widget.editMode
-                        ? (event) {
-                            final snapped =
-                                geometry.snapToGrid(event.localPosition);
-                            if (snapped != _hoverPoint) {
-                              setState(() => _hoverPoint = snapped);
-                            }
-                          }
-                        : null,
-                    onExit: widget.editMode
-                        ? (_) => setState(() => _hoverPoint = null)
-                        : null,
-                    child: GestureDetector(
-                      onTapUp: (details) => _handleTap(details, geometry),
-                      child: CustomPaint(
-                        size: canvasSize,
-                        painter: painter,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final viewportSize = Size(
+                      constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
+                      constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
+                    );
+                    final hasViewport =
+                        viewportSize.width > 0 && viewportSize.height > 0;
+                    final fitScale = hasViewport
+                        ? _computeFitScale(viewportSize, contentBounds)
+                        : 1.0;
+
+                    if (hasViewport &&
+                        (_needsFit ||
+                            _lastViewportSize != viewportSize ||
+                            _lastFitKey != widget.fitKey)) {
+                      _needsFit = false;
+                      _lastViewportSize = viewportSize;
+                      _lastFitKey = widget.fitKey;
+                      _scheduleAutoFit(viewportSize, contentBounds);
+                    }
+
+                    return InteractiveViewer(
+                      transformationController: _transformController,
+                      constrained: false,
+                      boundaryMargin: const EdgeInsets.all(240),
+                      minScale: math.min(0.25, fitScale),
+                      maxScale: 3.0,
+                      child: MouseRegion(
+                        cursor: widget.editMode &&
+                                widget.activeTool != EditorTool.select
+                            ? SystemMouseCursors.precise
+                            : SystemMouseCursors.grab,
+                        onHover: widget.editMode
+                            ? (event) {
+                                final snapped =
+                                    geometry.snapToGrid(event.localPosition);
+                                if (snapped != _hoverPoint) {
+                                  setState(() => _hoverPoint = snapped);
+                                }
+                              }
+                            : null,
+                        onExit: widget.editMode
+                            ? (_) => setState(() => _hoverPoint = null)
+                            : null,
+                        child: GestureDetector(
+                          onTapUp: (details) => _handleTap(details, geometry),
+                          child: CustomPaint(
+                            size: canvasSize,
+                            painter: painter,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             ),
           ),
           Positioned(
-            top: 10,
-            right: 10,
+            top: 8,
+            right: 8,
             child: Material(
               color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
               elevation: 1,
               child: IconButton(
                 tooltip: 'بازنشانی بزرگ‌نمایی',
-                icon: const Icon(Icons.center_focus_strong, size: 19),
+                icon: const Icon(Icons.fit_screen_rounded, size: 20),
                 onPressed: _resetZoom,
-                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
               ),
             ),
           ),

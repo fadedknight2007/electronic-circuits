@@ -71,9 +71,12 @@ class _JsonIoDialogState extends State<_JsonIoDialog> {
           children: [
             Icon(Icons.data_object_rounded, size: 22),
             SizedBox(width: 8),
-            Text(
-              'ورود و خروج JSON مدار',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Flexible(
+              child: Text(
+                'ورود و خروج JSON مدار',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),
