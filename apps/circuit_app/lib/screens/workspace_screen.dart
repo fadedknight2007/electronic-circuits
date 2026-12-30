@@ -628,6 +628,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Widget _buildCanvasArea(CircuitPreset preset, {required bool isNarrow}) {
     final selectedPart = _findPart(_selectedPartId);
+    final showSecondaryMissingControl = _analysis.missingValueIds.isNotEmpty &&
+        _analysis.missingControlIds.isNotEmpty;
     return Padding(
       padding: EdgeInsets.all(isNarrow ? 8 : 12),
       child: Column(
@@ -638,6 +640,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
               message: _analysis.errorMessage ?? '',
               involvedIds: _analysis.involvedIds,
+              secondaryLabel: showSecondaryMissingControl
+                  ? 'منابع وابسته بدون مرجع کنترل:'
+                  : null,
+              secondaryIds: showSecondaryMissingControl
+                  ? _analysis.missingControlIds
+                  : const [],
             ),
             SizedBox(height: isNarrow ? 8 : 10),
           ],
@@ -828,7 +836,30 @@ class _SelectedPartBar extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final valueText = formatPartValue(part.type, part.value);
     final labelText = partTypeShortLabel(part.type);
+    final isMissingControl =
+        part.type.controlKind != ControlKind.none && part.control == null;
     final specText = valueText.isEmpty ? part.id : '${part.id} · $valueText';
+    const warningColor = Color(0xFFB45309);
+    final missingControlBadge = isMissingControl
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: warningColor.withValues(alpha: 0.45),
+              ),
+            ),
+            child: const Text(
+              'بدون کنترل',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: warningColor,
+              ),
+            ),
+          )
+        : null;
 
     final iconButtonStyle = IconButton.styleFrom(
       minimumSize: const Size(44, 44),
@@ -910,6 +941,10 @@ class _SelectedPartBar extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (missingControlBadge != null) ...[
+                    const SizedBox(width: 8),
+                    missingControlBadge,
+                  ],
                   const Spacer(),
                   if (editButton != null) ...[
                     editButton,
@@ -956,6 +991,7 @@ class _SelectedPartBar extends StatelessWidget {
                               ),
                             ),
                           ),
+                          ?missingControlBadge,
                         ],
                       ),
                     ),

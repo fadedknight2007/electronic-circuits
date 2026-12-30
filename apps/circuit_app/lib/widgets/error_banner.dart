@@ -8,15 +8,20 @@ class ErrorBanner extends StatelessWidget {
     required this.title,
     required this.message,
     this.involvedIds = const [],
+    this.secondaryLabel,
+    this.secondaryIds = const [],
   });
 
   final String title;
   final String message;
   final List<String> involvedIds;
+  final String? secondaryLabel;
+  final List<String> secondaryIds;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    const warningColor = Color(0xFFB45309);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -87,6 +92,51 @@ class ErrorBanner extends StatelessWidget {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (secondaryIds.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            if (secondaryLabel != null) ...[
+              Text(
+                secondaryLabel!,
+                style: TextStyle(
+                  color: colorScheme.onErrorContainer,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final id in secondaryIds)
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: warningColor.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Text(
+                        id,
+                        style: engineeringTextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: warningColor,
                         ),
                       ),
                     ),

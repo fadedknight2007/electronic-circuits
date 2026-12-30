@@ -258,7 +258,10 @@ SchematicControl? _validatePartControl(
       }
       return null;
     case ControlKind.voltage:
-      if (control == null || !control.isVoltage) {
+      if (control == null) {
+        return null;
+      }
+      if (!control.isVoltage) {
         throw FormatException(
           'Field "control" must specify "voltage" for part "$id" '
           'of type "${type.jsonName}".',
@@ -266,7 +269,10 @@ SchematicControl? _validatePartControl(
       }
       return control;
     case ControlKind.current:
-      if (control == null || !control.isCurrent) {
+      if (control == null) {
+        return null;
+      }
+      if (!control.isCurrent) {
         throw FormatException(
           'Field "control" must specify "current" for part "$id" '
           'of type "${type.jsonName}".',
@@ -482,6 +488,19 @@ class Schematic {
   final List<SchematicPart> parts;
   final List<List<GridPoint>> wires;
   final List<SchematicQuery> queries;
+
+  /// IDs of non-GND parts whose value is `null`, in part order.
+  List<String> get missingValueIds => [
+        for (final part in parts)
+          if (part.type != PartType.gnd && part.value == null) part.id,
+      ];
+
+  /// IDs of dependent sources whose control is `null`, in part order.
+  List<String> get missingControlIds => [
+        for (final part in parts)
+          if (part.type.controlKind != ControlKind.none && part.control == null)
+            part.id,
+      ];
 
   Map<String, Object?> toJson() => {
         'version': version,

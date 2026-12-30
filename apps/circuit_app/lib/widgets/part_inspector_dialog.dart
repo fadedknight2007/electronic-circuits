@@ -50,17 +50,37 @@ class _PartInspectorDialog extends StatefulWidget {
   State<_PartInspectorDialog> createState() => _PartInspectorDialogState();
 }
 
+/// Returns the dependent source [PartType] preserving [current]'s output kind
+/// (voltage vs. current) while matching the selected control [kind].
+PartType partTypeForControlKind(PartType current, ControlKind kind) {
+  final isVoltageOutput = current == PartType.vcvs || current == PartType.ccvs;
+  return switch (kind) {
+    ControlKind.voltage => isVoltageOutput ? PartType.vcvs : PartType.vccs,
+    ControlKind.current => isVoltageOutput ? PartType.ccvs : PartType.cccs,
+    ControlKind.none => current,
+  };
+}
+
 class _PartInspectorDialogState extends State<_PartInspectorDialog> {
   late final TextEditingController _valueController;
+  late ControlKind _selectedControlKind;
   PinRef? _selectedPlusRef;
   PinRef? _selectedMinusRef;
   String? _selectedCurrentRef;
   String? _errorText;
 
+  bool get _isDependentSource =>
+      widget.part.type.controlKind != ControlKind.none;
+
+  PartType get _effectiveType => _isDependentSource
+      ? partTypeForControlKind(widget.part.type, _selectedControlKind)
+      : widget.part.type;
+
   @override
   void initState() {
     super.initState();
     final part = widget.part;
+    _selectedControlKind = part.type.controlKind;
     _valueController = TextEditingController(
       text: part.value != null ? _cleanNumString(part.value!) : '',
     );
@@ -116,28 +136,37 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
       }
     }
 
+    final effectiveType = _effectiveType;
     SchematicControl? control;
-    if (part.type.controlKind == ControlKind.voltage) {
-      if (_selectedPlusRef == null || _selectedMinusRef == null) {
-        setState(() => _errorText = 'دو پین کنترل ولتاژ (V+ و V−) را انتخاب کنید.');
-        return;
+    if (_isDependentSource) {
+      if (_selectedControlKind == ControlKind.voltage) {
+        if (_selectedPlusRef != null && _selectedMinusRef != null) {
+          control = SchematicControl.voltage([
+            _selectedPlusRef!,
+            _selectedMinusRef!,
+          ]);
+        } else if (_selectedPlusRef != null ||
+            _selectedMinusRef != null ||
+            part.control != null) {
+          setState(
+            () => _errorText = 'دو پین کنترل ولتاژ (V+ و V−) را انتخاب کنید.',
+          );
+          return;
+        }
+      } else if (_selectedControlKind == ControlKind.current) {
+        if (_selectedCurrentRef != null && _selectedCurrentRef!.isNotEmpty) {
+          control = SchematicControl.current(_selectedCurrentRef!);
+        } else if (part.control != null) {
+          setState(() => _errorText = 'یک المان مرجع جریان انتخاب کنید.');
+          return;
+        }
       }
-      control = SchematicControl.voltage([
-        _selectedPlusRef!,
-        _selectedMinusRef!,
-      ]);
-    } else if (part.type.controlKind == ControlKind.current) {
-      if (_selectedCurrentRef == null || _selectedCurrentRef!.isEmpty) {
-        setState(() => _errorText = 'یک المان مرجع جریان انتخاب کنید.');
-        return;
-      }
-      control = SchematicControl.current(_selectedCurrentRef!);
     }
 
     try {
       final updated = SchematicPart(
         id: part.id,
-        type: part.type,
+        type: effectiveType,
         pins: part.pins,
         value: parsedVal,
         control: control,
@@ -152,8 +181,9 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
   @override
   Widget build(BuildContext context) {
     final part = widget.part;
-    final unit = formatPartUnit(part.type);
-    final pinNames = part.type.pinNames;
+    final effectiveType = _effectiveType;
+    final unit = formatPartUnit(effectiveType);
+    final pinNames = effectiveType.pinNames;
     final pinOptions = _allPinOptions();
     final currentRefOptions = widget.schematic.parts
         .where((p) => p.type != PartType.gnd)
@@ -177,7 +207,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'ویرایش ${part.id} — ${partTypeShortLabel(part.type)}',
+                'ویرایش ${part.id} — ${partTypeShortLabel(effectiveType)}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
@@ -191,7 +221,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  partTypeLabel(part.type),
+                  partTypeLabel(effectiveType),
                   style: TextStyle(
                     fontSize: 12.5,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -220,17 +250,56 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                         border: const OutlineInputBorder(),
                         suffixText: unit,
                         hintText: 'null',
-                        helperText: part.type == PartType.r
+                        helperText: effectiveType == PartType.r
                             ? 'مقدار به اهم (یا خالی برای مقدار نامشخص)'
-                            : part.type == PartType.i
+                            : effectiveType == PartType.i
                                 ? 'مقدار به آمپر (یا خالی برای مقدار نامشخص)'
                                 : 'خالی = مقدار نامشخص (null)',
                       ),
                     ),
                   ),
                 ],
-                if (part.type.controlKind == ControlKind.voltage) ...[
+                if (_isDependentSource) ...[
                   const SizedBox(height: 16),
+                  const Text(
+                    'نوع کنترل منبع وابسته',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<ControlKind>(
+                    segments: const [
+                      ButtonSegment<ControlKind>(
+                        value: ControlKind.voltage,
+                        label: Text('کنترل ولتاژ (V)'),
+                      ),
+                      ButtonSegment<ControlKind>(
+                        value: ControlKind.current,
+                        label: Text('کنترل جریان (I)'),
+                      ),
+                    ],
+                    selected: {_selectedControlKind},
+                    onSelectionChanged: (selection) {
+                      setState(() {
+                        _selectedControlKind = selection.first;
+                        _errorText = null;
+                      });
+                    },
+                  ),
+                  if (effectiveType != part.type) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'نوع المان به ${effectiveType.jsonName} تغییر می‌کند.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+                if (_isDependentSource &&
+                    _selectedControlKind == ControlKind.voltage) ...[
+                  const SizedBox(height: 14),
                   const Text(
                     'پین‌های کنترل ولتاژ (V+ و V−)',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
@@ -271,6 +340,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<PinRef>(
+                            key: ValueKey('plus_$_selectedPlusRef'),
                             initialValue: pinOptions.contains(_selectedPlusRef)
                                 ? _selectedPlusRef
                                 : null,
@@ -296,6 +366,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: DropdownButtonFormField<PinRef>(
+                            key: ValueKey('minus_$_selectedMinusRef'),
                             initialValue: pinOptions.contains(_selectedMinusRef)
                                 ? _selectedMinusRef
                                 : null,
@@ -322,9 +393,11 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                     ),
                   ),
                 ],
-                if (part.type.controlKind == ControlKind.current) ...[
-                  const SizedBox(height: 16),
+                if (_isDependentSource &&
+                    _selectedControlKind == ControlKind.current) ...[
+                  const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('curr_$_selectedCurrentRef'),
                     initialValue: currentRefOptions.contains(_selectedCurrentRef)
                         ? _selectedCurrentRef
                         : null,

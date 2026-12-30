@@ -355,6 +355,14 @@ String formatSchematicQuery(SchematicQuery query) {
       involvedIds: error.involvedIds,
     );
   }
+  if (error is MissingControl) {
+    return (
+      title: 'مرجع کنترل منبع وابسته وارد نشده است',
+      message:
+          'برای تبدیل به نت‌لیست و حل مدار، کنترل ولتاژ یا جریان منابع وابسته مشخص‌شده را انتخاب کنید.',
+      involvedIds: error.involvedIds,
+    );
+  }
   if (error is NoEquivalent) {
     return (
       title: 'معادل تونن/نورتون وجود ندارد',
