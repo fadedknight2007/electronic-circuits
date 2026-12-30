@@ -181,22 +181,33 @@ class Control {
 class Element {
   Element({
     required String id,
-    required this.type,
+    required ElementType type,
     required List<String> nodes,
     required double value,
     Control? control,
-  })  : id = validateId(id, 'id'),
-        nodes = List<String>.unmodifiable(_validateNodes(nodes)),
-        value = validateElementValue(
-          type,
-          value,
-          validateId(id, 'id'),
-        ),
-        control = validateElementControl(
-          type,
-          control,
-          validateId(id, 'id'),
+  }) : this._(
+          id: validateId(id, 'id'),
+          type: type,
+          nodes: nodes,
+          value: validateElementValue(
+            type,
+            value,
+            validateId(id, 'id'),
+          ),
+          control: validateElementControl(
+            type,
+            control,
+            validateId(id, 'id'),
+          ),
         );
+
+  Element._({
+    required this.id,
+    required this.type,
+    required List<String> nodes,
+    required this.value,
+    required this.control,
+  }) : nodes = List<String>.unmodifiable(_validateNodes(nodes));
 
   factory Element.fromJson(Object? json) {
     final map = requireMap(json, 'element');
@@ -272,6 +283,25 @@ class Element {
   String toString() =>
       'Element(id: $id, type: ${type.jsonName}, nodes: $nodes, '
       'value: $value, control: $control)';
+}
+
+/// Package-internal constructor for solver-synthesized elements such as
+/// `__isc` and `__test`. Hidden from the public `circuit_core` export.
+Element internalElement({
+  required String id,
+  required ElementType type,
+  required List<String> nodes,
+  required double value,
+  Control? control,
+}) {
+  final validId = requireNonEmptyString(id, 'id');
+  return Element._(
+    id: validId,
+    type: type,
+    nodes: nodes,
+    value: validateElementValue(type, value, validId),
+    control: validateElementControl(type, control, validId),
+  );
 }
 
 void _validateNetlistNodeRef(
