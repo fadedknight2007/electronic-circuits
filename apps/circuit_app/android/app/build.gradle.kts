@@ -1,11 +1,42 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.isFile) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
+
+fun resolveSigningProperty(propKey: String, envKey: String): String? {
+    val fromFile = keystoreProperties.getProperty(propKey)?.trim()
+    if (!fromFile.isNullOrEmpty()) return fromFile
+    val fromEnv = System.getenv(envKey)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return null
+}
+
+val releaseStoreFilePath = resolveSigningProperty("storeFile", "KEYSTORE_FILE")
+val releaseStorePassword = resolveSigningProperty("storePassword", "KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveSigningProperty("keyAlias", "KEY_ALIAS")
+val releaseKeyPassword = resolveSigningProperty("keyPassword", "KEY_PASSWORD")
+
+val missingReleaseSigningFields = buildList {
+    if (releaseStoreFilePath == null) add("storeFile / KEYSTORE_FILE")
+    if (releaseStorePassword == null) add("storePassword / KEYSTORE_PASSWORD")
+    if (releaseKeyAlias == null) add("keyAlias / KEY_ALIAS")
+    if (releaseKeyPassword == null) add("keyPassword / KEY_PASSWORD")
+}
+
+val releaseStoreFile = releaseStoreFilePath?.let { rootProject.file(it) }
+val hasReleaseSigning = missingReleaseSigningFields.isEmpty() && releaseStoreFile?.isFile == true
+
 android {
-    namespace = "com.example.circuit_app"
+    namespace = "io.github.fadedknight2007.circuitapp"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +46,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.circuit_app"
+        applicationId = "io.github.fadedknight2007.circuitapp"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,12 +59,53 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val requiresReleaseSigning = allTasks.any { task ->
+        task.project == project && (
+            task.name == "signReleaseBundle" ||
+                (task.name.endsWith("Release") && (
+                    task.name.startsWith("assemble") ||
+                        task.name.startsWith("bundle") ||
+                        task.name.startsWith("package") ||
+                        task.name.startsWith("validateSigning") ||
+                        task.name.startsWith("install")
+                    ))
+            )
+    }
+    if (requiresReleaseSigning && !hasReleaseSigning) {
+        val reason = if (missingReleaseSigningFields.isNotEmpty()) {
+            "Missing: ${missingReleaseSigningFields.joinToString(", ")}."
+        } else {
+            "Keystore file not found at '${releaseStoreFile?.path}'."
+        }
+        throw GradleException(
+            "Release signing configuration is incomplete. $reason " +
+                "Provide android/key.properties (storeFile, storePassword, keyAlias, keyPassword) " +
+                "or set KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD " +
+                "(decoded from KEYSTORE_BASE64 in CI). Refusing to fall back to debug signing."
+        )
     }
 }
 

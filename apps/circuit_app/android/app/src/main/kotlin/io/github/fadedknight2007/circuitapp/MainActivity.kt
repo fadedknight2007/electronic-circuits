@@ -1,4 +1,4 @@
-package com.example.circuit_app
+package io.github.fadedknight2007.circuitapp
 
 import io.flutter.embedding.android.FlutterActivity
 
