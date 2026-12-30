@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/workspace_screen.dart';
+import 'state/circuit_library_store.dart';
 import 'utils/typography.dart';
 
 /// Registers Vazirmatn's bundled SIL OFL 1.1 license with Flutter's
@@ -22,7 +23,9 @@ void main() {
 }
 
 class CircuitApp extends StatelessWidget {
-  const CircuitApp({super.key});
+  const CircuitApp({super.key, this.libraryStore});
+
+  final CircuitLibraryStore? libraryStore;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +60,7 @@ class CircuitApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const WorkspaceScreen(),
+      home: WorkspaceScreen(libraryStore: libraryStore),
     );
   }
 }
