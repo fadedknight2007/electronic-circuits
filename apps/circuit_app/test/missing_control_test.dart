@@ -411,6 +411,8 @@ void main() {
         }
         ''';
 
+        await tester.tap(find.text('ویرایش مدار'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('ورود / خروج JSON'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), json);

@@ -459,8 +459,10 @@ void main() {
           .widget<SchematicCanvas>(find.byType(SchematicCanvas))
           .schematic;
 
-      // Open Vision Review and cancel -> no mutation.
-      await tester.tap(find.byTooltip('بررسی تشخیص تصویر'));
+      // Open Vision Review via experimental chooser and cancel -> no mutation.
+      await tester.tap(find.byTooltip('اسکن مدار (آزمایشی)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('بازبینی بینایی (V2a)'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'بدون زمین'));
       await tester.pumpAndSettle();
@@ -473,7 +475,9 @@ void main() {
       expect(afterCancel, equals(originalSchematic));
 
       // Open Vision Review again, switch to no_ground (unresolved items), apply.
-      await tester.tap(find.byTooltip('بررسی تشخیص تصویر'));
+      await tester.tap(find.byTooltip('اسکن مدار (آزمایشی)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('بازبینی بینایی (V2a)'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'بدون زمین'));
       await tester.pumpAndSettle();
@@ -547,7 +551,9 @@ void main() {
 
       await tester.tap(find.byTooltip('گزینه‌های بیشتر'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('بررسی تشخیص تصویر'));
+      await tester.tap(find.text('اسکن مدار (آزمایشی)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('بازبینی بینایی (V2a)'));
       await tester.pumpAndSettle();
 
       expect(find.byType(VisionReviewScreen), findsOneWidget);

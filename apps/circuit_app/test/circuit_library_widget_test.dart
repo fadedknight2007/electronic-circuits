@@ -225,15 +225,12 @@ void main() {
     await tester.pumpWidget(CircuitApp(libraryStore: store));
     await tester.pumpAndSettle();
 
-    // AppBar title stays uncluttered on mobile.
+    // AppBar title stays uncluttered on mobile with 1-tap save & library icons.
     expect(find.text('تحلیلگر مدار'), findsOneWidget);
+    expect(find.byTooltip('ذخیره'), findsOneWidget);
+    expect(find.byTooltip('مدارهای ذخیره‌شده'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('گزینه‌های بیشتر'));
-    await tester.pumpAndSettle();
-    expect(find.text('ذخیره'), findsOneWidget);
-    expect(find.text('مدارهای ذخیره‌شده'), findsOneWidget);
-
-    await tester.tap(find.text('مدارهای ذخیره‌شده'));
+    await tester.tap(find.byTooltip('مدارهای ذخیره‌شده'));
     await tester.pumpAndSettle();
     expect(find.text('مدار موبایل'), findsOneWidget);
 
@@ -243,10 +240,8 @@ void main() {
     expect(find.text('ذخیره‌شده'), findsOneWidget);
     expect(find.text('مدار موبایل'), findsOneWidget);
 
-    // Mobile quick save updates in place.
-    await tester.tap(find.byTooltip('گزینه‌های بیشتر'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('ذخیره'));
+    // Mobile quick save updates in place via 1-tap AppBar icon.
+    await tester.tap(find.byTooltip('ذخیره'));
     await tester.pumpAndSettle();
     expect(find.text('مدار «مدار موبایل» ذخیره شد.'), findsOneWidget);
   });

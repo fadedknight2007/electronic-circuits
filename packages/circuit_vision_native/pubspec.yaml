@@ -1,0 +1,15 @@
+name: circuit_vision_native
+description: Native OpenCV image decoding, preprocessing, and H/V line extraction for circuit_vision.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  circuit_vision:
+    path: ../circuit_vision
+  dartcv4: 2.3.3
+
+dev_dependencies:
+  test: ^1.25.0
