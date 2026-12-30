@@ -19,15 +19,19 @@ class ConversionResult {
 ///
 /// Resolves all pin references in voltage controls and queries to node names.
 /// Throws [MissingValue] listing every non-GND part whose value is `null`.
+/// Otherwise throws [MissingControl] listing every dependent source whose
+/// control is `null`.
 ConversionResult toNetlist(Schematic schematic) {
   const groundName = '0';
 
-  final missingIds = <String>[
-    for (final part in schematic.parts)
-      if (part.type != PartType.gnd && part.value == null) part.id,
-  ];
-  if (missingIds.isNotEmpty) {
-    throw MissingValue(missingIds);
+  final missingValueIds = schematic.missingValueIds;
+  if (missingValueIds.isNotEmpty) {
+    throw MissingValue(missingValueIds);
+  }
+
+  final missingControlIds = schematic.missingControlIds;
+  if (missingControlIds.isNotEmpty) {
+    throw MissingControl(missingControlIds);
   }
 
   final connectivity = SchematicConnectivity.fromPinsAndWires(

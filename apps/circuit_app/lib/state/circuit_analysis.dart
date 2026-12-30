@@ -15,6 +15,8 @@ class CircuitAnalysisResult {
     this.errorTitle,
     this.errorMessage,
     this.involvedIds = const [],
+    this.missingValueIds = const [],
+    this.missingControlIds = const [],
   });
 
   factory CircuitAnalysisResult.analyze(Schematic schematic) {
@@ -25,6 +27,9 @@ class CircuitAnalysisResult {
       );
     }
 
+    final missingValueIds = schematic.missingValueIds;
+    final missingControlIds = schematic.missingControlIds;
+
     final ConversionResult conversion;
     try {
       conversion = toNetlist(schematic);
@@ -34,6 +39,8 @@ class CircuitAnalysisResult {
         errorTitle: info.title,
         errorMessage: info.message,
         involvedIds: info.involvedIds,
+        missingValueIds: missingValueIds,
+        missingControlIds: missingControlIds,
       );
     }
 
@@ -89,6 +96,8 @@ class CircuitAnalysisResult {
   final String? errorTitle;
   final String? errorMessage;
   final List<String> involvedIds;
+  final List<String> missingValueIds;
+  final List<String> missingControlIds;
 
   bool get isValid => explanation != null && conversion != null;
   Solution? get solution => explanation?.solution;

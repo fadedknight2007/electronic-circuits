@@ -172,7 +172,12 @@ class SchematicPainter extends CustomPainter {
   static String _formatLabelValueText(SchematicPart part) {
     final base = formatPartValue(part.type, part.value);
     final ctrl = part.control;
-    if (ctrl == null) return base;
+    if (ctrl == null) {
+      if (part.type.controlKind != ControlKind.none) {
+        return '$base·Ctrl?';
+      }
+      return base;
+    }
     if (ctrl.isCurrent) {
       return '$base·I(${ctrl.current})';
     }
@@ -321,10 +326,13 @@ class SchematicPainter extends CustomPainter {
     final isHighlighted = highlightedPartIds.contains(part.id);
     final isError = errorIds.contains(part.id);
     final isMissingValue = part.type != PartType.gnd && part.value == null;
+    final isMissingControl =
+        part.type.controlKind != ControlKind.none && part.control == null;
+    final isIncomplete = isMissingValue || isMissingControl;
 
     final accent = isError
         ? colorScheme.error
-        : isMissingValue
+        : isIncomplete
             ? const Color(0xFFD97706)
             : (isSelected || isHighlighted)
                 ? colorScheme.primary
@@ -343,7 +351,7 @@ class SchematicPainter extends CustomPainter {
     if (dist < 1e-3) return;
     final angle = math.atan2(diff.dy, diff.dx);
 
-    final strokeWidth = (isSelected || isHighlighted || isError || isMissingValue)
+    final strokeWidth = (isSelected || isHighlighted || isError || isIncomplete)
         ? 2.8
         : 2.1;
     final bodyPaint = Paint()
@@ -355,7 +363,7 @@ class SchematicPainter extends CustomPainter {
 
     final fillColor = isError
         ? colorScheme.errorContainer.withValues(alpha: 0.45)
-        : isMissingValue
+        : isIncomplete
             ? const Color(0xFFFEF3C7)
             : (isSelected || isHighlighted)
                 ? colorScheme.primaryContainer.withValues(alpha: 0.55)
@@ -374,7 +382,7 @@ class SchematicPainter extends CustomPainter {
     canvas.rotate(angle);
 
     // Selection or warning glow halo.
-    if (isSelected || isHighlighted || isError || isMissingValue) {
+    if (isSelected || isHighlighted || isError || isIncomplete) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(

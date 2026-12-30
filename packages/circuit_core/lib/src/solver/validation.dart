@@ -53,6 +53,14 @@ final class MissingValue extends CircuitError {
         );
 }
 
+final class MissingControl extends CircuitError {
+  MissingControl(List<String> partIds)
+      : super(
+          'Missing control for dependent source(s): ${partIds.join(', ')}.',
+          partIds,
+        );
+}
+
 final class NoEquivalent extends CircuitError {
   NoEquivalent(List<String> portNodes)
       : super(

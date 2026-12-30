@@ -38,6 +38,8 @@ class ResultsPanel extends StatelessWidget {
         ? (solution.nodeVoltages.keys.toList()..sort(_compareNodeNames))
         : const <String>[];
 
+    final showSecondaryMissingControl = analysis.missingValueIds.isNotEmpty &&
+        analysis.missingControlIds.isNotEmpty;
     if (!analysis.isValid && !hasQueries && onManageQueries == null) {
       return Padding(
         padding: const EdgeInsets.all(16),
@@ -45,6 +47,12 @@ class ResultsPanel extends StatelessWidget {
           title: analysis.errorTitle ?? 'خطا در تحلیل مدار',
           message: analysis.errorMessage ?? '',
           involvedIds: analysis.involvedIds,
+          secondaryLabel: showSecondaryMissingControl
+              ? 'منابع وابسته بدون مرجع کنترل:'
+              : null,
+          secondaryIds: showSecondaryMissingControl
+              ? analysis.missingControlIds
+              : const [],
         ),
       );
     }
@@ -57,6 +65,12 @@ class ResultsPanel extends StatelessWidget {
             title: analysis.errorTitle ?? 'خطا در تحلیل مدار',
             message: analysis.errorMessage ?? '',
             involvedIds: analysis.involvedIds,
+            secondaryLabel: showSecondaryMissingControl
+                ? 'منابع وابسته بدون مرجع کنترل:'
+                : null,
+            secondaryIds: showSecondaryMissingControl
+                ? analysis.missingControlIds
+                : const [],
           ),
           const SizedBox(height: 14),
         ],
