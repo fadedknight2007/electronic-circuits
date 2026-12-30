@@ -37,6 +37,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   circuit_core:
     path: ../../packages/circuit_core
+  circuit_vision:
+    path: ../../packages/circuit_vision
 
 dev_dependencies:
   flutter_test:
@@ -62,6 +64,11 @@ flutter:
 
   assets:
     - assets/fonts/OFL.txt
+    - assets/vision/clean.json
+    - assets/vision/polarity_unknown.json
+    - assets/vision/dependent_source.json
+    - assets/vision/no_ground.json
+    - assets/vision/dangling_pin.json
 
   fonts:
     - family: Vazirmatn

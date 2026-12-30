@@ -32,6 +32,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  circuit_vision:
+    dependency: "direct main"
+    description:
+      path: "../../packages/circuit_vision"
+      relative: true
+    source: path
+    version: "0.1.0"
   clock:
     dependency: transitive
     description:
