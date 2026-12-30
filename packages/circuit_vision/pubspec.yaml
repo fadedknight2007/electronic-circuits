@@ -1,0 +1,14 @@
+name: circuit_vision
+description: Pure Dart geometry reconstruction from vision detections into circuit_core Schematics.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  circuit_core:
+    path: ../circuit_core
+
+dev_dependencies:
+  test: ^1.24.0

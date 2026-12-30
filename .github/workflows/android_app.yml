@@ -6,11 +6,13 @@ on:
       - '**'
     paths:
       - 'packages/circuit_core/**'
+      - 'packages/circuit_vision/**'
       - 'apps/circuit_app/**'
       - '.github/workflows/android_app.yml'
   pull_request:
     paths:
       - 'packages/circuit_core/**'
+      - 'packages/circuit_vision/**'
       - 'apps/circuit_app/**'
       - '.github/workflows/android_app.yml'
 
@@ -40,6 +42,13 @@ jobs:
 
       - name: Analyze and test circuit_core
         working-directory: packages/circuit_core
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+
+      - name: Analyze and test circuit_vision
+        working-directory: packages/circuit_vision
         run: |
           dart pub get
           dart analyze
