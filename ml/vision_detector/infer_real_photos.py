@@ -32,6 +32,9 @@ from classes import CLASSES
 
 IMAGE_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
 
+# Component classes participating in class-agnostic component NMS (excludes 19: junction, 20: text).
+COMPONENT_CLASS_IDS: frozenset[int] = frozenset(list(range(19)) + [21])
+
 # Distinct BGR colors per symbol family (readable on light paper & whiteboards).
 FAMILY_COLORS_BGR: dict[str, tuple[int, int, int]] = {
     "resistor": (136, 150, 0),
@@ -185,15 +188,40 @@ def _decode_and_nms(
     return dets
 
 
+def _apply_component_nms(
+    dets: list[dict[str, Any]],
+    iou_thr: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Class-agnostic greedy NMS across component classes {0..18, 21}.
+
+    Keeps 19 (junction) and 20 (text) completely independent from component suppression.
+    Returns (kept_dets, suppressed_dets).
+    """
+    comp = [d for d in dets if d["class_id"] in COMPONENT_CLASS_IDS]
+    other = [d for d in dets if d["class_id"] not in COMPONENT_CLASS_IDS]
+    if len(comp) <= 1:
+        return dets, []
+
+    comp_sorted = sorted(comp, key=lambda d: d["score"], reverse=True)
+    c_boxes = np.array([d["bbox_xyxy"] for d in comp_sorted], dtype=np.float32)
+    c_scores = np.array([d["score"] for d in comp_sorted], dtype=np.float32)
+    keep_idx = set(_nms_xyxy(c_boxes, c_scores, iou_thr))
+
+    kept = [comp_sorted[i] for i in range(len(comp_sorted)) if i in keep_idx] + other
+    suppressed = [comp_sorted[i] for i in range(len(comp_sorted)) if i not in keep_idx]
+    kept.sort(key=lambda d: d["score"], reverse=True)
+    return kept, suppressed
+
+
 def _draw_overlay(img_bgr: np.ndarray, dets: list[dict[str, Any]]) -> np.ndarray:
-    """Draw resolution-scaled readable boxes & pill labels onto a copy of img_bgr."""
+    """Draw resolution-scaled compact readable boxes & pill labels onto a copy of img_bgr."""
     vis = img_bgr.copy()
     h, w = vis.shape[:2]
     longest = max(h, w)
-    box_thick = max(2, int(round(longest / 420.0)))
-    font_scale = max(0.45, longest / 1800.0)
-    font_thick = max(1, int(round(font_scale * 2.0)))
-    pad = max(3, int(round(font_scale * 5.0)))
+    box_thick = max(1, int(round(longest / 520.0)))
+    font_scale = max(0.32, longest / 2400.0)
+    font_thick = 1 if font_scale < 0.65 else 2
+    pad = max(2, int(round(font_scale * 4.0)))
 
     for d in dets:
         cname = d["class_name"]
@@ -294,6 +322,23 @@ def main() -> None:
     parser.add_argument("--conf", type=float, default=0.25, help="Primary confidence threshold.")
     parser.add_argument("--nms", type=float, default=0.45, help="Per-class NMS IoU threshold.")
     parser.add_argument(
+        "--component-nms-iou",
+        type=float,
+        default=0.45,
+        help="Class-agnostic NMS IoU threshold across component classes {0..18, 21}.",
+    )
+    parser.add_argument(
+        "--no-component-nms",
+        action="store_true",
+        help="Disable class-agnostic component NMS (keep per-class NMS only).",
+    )
+    parser.add_argument(
+        "--export-coco",
+        type=Path,
+        default=None,
+        help="Optional path to export predictions as a standard 22-class COCO JSON (e.g. for manual pre-labeling).",
+    )
+    parser.add_argument(
         "--threads",
         type=int,
         default=4,
@@ -315,17 +360,23 @@ def main() -> None:
 
     low_floor = 0.15
     decode_floor = min(args.conf, low_floor)
+    use_comp_nms = not args.no_component_nms
 
     print(
         f"Verified {args.model.name} (S={manifest['S']}, SHA-256 MATCH, threads={so.intra_op_num_threads}, "
-        f"conf={args.conf:.2f}, nms={args.nms:.2f})"
+        f"conf={args.conf:.2f}, nms={args.nms:.2f}, comp_nms={use_comp_nms}"
+        + (f"@{args.component_nms_iou:.2f})" if use_comp_nms else ")")
     )
     print(f"Processing {len(image_paths)} image(s) -> {args.output_dir}\n")
 
     records: list[dict[str, Any]] = []
     grid_items: list[tuple[np.ndarray, str]] = []
+    coco_images: list[dict[str, Any]] = []
+    coco_annotations: list[dict[str, Any]] = []
+    ann_id = 1
+    total_suppressed = 0
 
-    for img_path in image_paths:
+    for img_idx, img_path in enumerate(image_paths, start=1):
         img_bgr, exif_orient = _load_image_exif_bgr(img_path)
         h, w = img_bgr.shape[:2]
         inp, scale = _letterbox_spec(img_bgr, size=int(manifest["S"]))
@@ -337,6 +388,11 @@ def main() -> None:
         all_dets = _decode_and_nms(raw_out, scale, w, h, min_conf=decode_floor, nms_thr=args.nms)
         dets = [d for d in all_dets if d["score"] >= args.conf]
         low_hits = [d for d in all_dets if low_floor <= d["score"] < args.conf]
+
+        suppressed_comp: list[dict[str, Any]] = []
+        if use_comp_nms:
+            dets, suppressed_comp = _apply_component_nms(dets, args.component_nms_iou)
+            total_suppressed += len(suppressed_comp)
 
         counts = dict(sorted(Counter(d["class_name"] for d in dets).items()))
         low_counts = dict(sorted(Counter(d["class_name"] for d in low_hits).items()))
@@ -354,6 +410,8 @@ def main() -> None:
                 "exif_orientation": exif_orient,
                 "inference_ms": round(infer_ms, 2),
                 "num_detections": len(dets),
+                "num_suppressed_by_comp_nms": len(suppressed_comp),
+                "suppressed_by_comp_nms": suppressed_comp,
                 "class_counts": counts,
                 "low_conf_015_to_conf_count": len(low_hits),
                 "low_conf_class_counts": low_counts,
@@ -363,12 +421,41 @@ def main() -> None:
             }
         )
 
+        coco_images.append(
+            {
+                "id": img_idx,
+                "file_name": img_path.name,
+                "width": w,
+                "height": h,
+                "exif_orientation": exif_orient,
+            }
+        )
+        for d in dets:
+            x1, y1, x2, y2 = d["bbox_xyxy"]
+            bw = round(max(0.0, x2 - x1), 2)
+            bh = round(max(0.0, y2 - y1), 2)
+            coco_annotations.append(
+                {
+                    "id": ann_id,
+                    "image_id": img_idx,
+                    "category_id": d["class_id"],
+                    "bbox": [round(x1, 2), round(y1, 2), bw, bh],
+                    "area": round(bw * bh, 2),
+                    "iscrowd": 0,
+                    "score": d["score"],
+                }
+            )
+            ann_id += 1
+
+        supp_tag = f" | -{len(suppressed_comp):2d} comp-nms" if use_comp_nms else ""
         print(
             f"  {img_path.name:<28} {w}x{h} (EXIF={exif_orient}) | "
-            f"{infer_ms:6.1f} ms | {len(dets):3d} det | {len(low_hits):2d} low(0.15..{args.conf:.2f})"
+            f"{infer_ms:6.1f} ms | {len(dets):3d} det{supp_tag} | {len(low_hits):2d} low(0.15..{args.conf:.2f})"
         )
         if counts:
             print(f"    classes: {counts}")
+        if suppressed_comp:
+            print(f"    supp:    {dict(sorted(Counter(d['class_name'] for d in suppressed_comp).items()))}")
         if low_counts:
             print(f"    low:     {low_counts}")
 
@@ -378,19 +465,43 @@ def main() -> None:
         _save_grid(grid_items, grid_path)
         print(f"\nSaved grid:    {grid_path}")
 
+    if args.export_coco is not None:
+        args.export_coco.parent.mkdir(parents=True, exist_ok=True)
+        coco_payload = {
+            "info": {
+                "description": f"Pre-labels from {args.model.name} (conf>={args.conf}, nms={args.nms}, comp_nms={use_comp_nms}@{args.component_nms_iou})",
+                "version": "1",
+            },
+            "categories": [
+                {"id": cid, "name": name, "supercategory": "circuit"}
+                for cid, name in enumerate(CLASSES)
+            ],
+            "images": coco_images,
+            "annotations": coco_annotations,
+        }
+        args.export_coco.write_text(json.dumps(coco_payload, indent=2), encoding="utf-8")
+        print(f"Saved COCO pre-labels: {args.export_coco} ({len(coco_images)} images, {len(coco_annotations)} boxes)")
+
     summary = {
         "model": args.model.name,
         "sha256": manifest["sha256"],
         "conf_threshold": args.conf,
         "nms_threshold": args.nms,
+        "component_nms_enabled": use_comp_nms,
+        "component_nms_iou": args.component_nms_iou if use_comp_nms else None,
+        "component_nms_class_ids": sorted(COMPONENT_CLASS_IDS) if use_comp_nms else None,
+        "total_suppressed_by_comp_nms": total_suppressed,
         "intra_op_num_threads": so.intra_op_num_threads,
         "num_images": len(records),
         "grid_file": grid_path.name if grid_path else None,
+        "coco_prelabels_file": str(args.export_coco) if args.export_coco else None,
         "images": records,
     }
     summary_path = args.output_dir / "real_inference_summary.json"
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Saved summary: {summary_path}")
+    if use_comp_nms:
+        print(f"Total boxes suppressed by component NMS: {total_suppressed}")
 
 
 if __name__ == "__main__":
