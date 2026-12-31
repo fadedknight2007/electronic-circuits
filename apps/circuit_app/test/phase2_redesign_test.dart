@@ -249,7 +249,11 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('5'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('5'));
+        await tester.ensureVisible(find.text('mA').last);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('mA').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('اعمال تغییرات'));
