@@ -280,8 +280,11 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   }
 
   double get _currentScale {
-    final s = _transformController.value.getMaxScaleOnAxis();
-    return s > 1e-6 ? s : 1.0;
+    final m = _transformController.value;
+    final sx = math.sqrt(
+      m.entry(0, 0) * m.entry(0, 0) + m.entry(1, 0) * m.entry(1, 0),
+    );
+    return sx > 1e-6 ? sx : 1.0;
   }
 
   bool _isMouseLike(PointerDeviceKind kind) =>

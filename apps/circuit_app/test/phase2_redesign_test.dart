@@ -207,7 +207,7 @@ void main() {
           find.byKey(const Key('inspector_value_field')),
           '۴٫۷',
         );
-        await tester.tap(find.text('kΩ'));
+        await tester.tap(find.text('kΩ').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('اعمال تغییرات'));
         await tester.pumpAndSettle();
@@ -250,7 +250,7 @@ void main() {
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('5'));
-        await tester.tap(find.text('mA'));
+        await tester.tap(find.text('mA').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('اعمال تغییرات'));
         await tester.pumpAndSettle();
@@ -682,7 +682,7 @@ void main() {
 
             final origin = tester.getTopLeft(find.byType(InteractiveViewer));
             final hitScreen = origin + midR1 * scale + const Offset(0, 20);
-            await tester.tapAt(hitScreen);
+            await tester.tapAt(hitScreen, kind: PointerDeviceKind.touch);
             await tester.pumpAndSettle();
             expect(
               selected,
