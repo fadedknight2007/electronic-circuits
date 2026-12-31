@@ -8,7 +8,10 @@ import 'vision_line_extractor.dart';
 /// Production [VisionLineExtractor] delegating all pixel work to
 /// `packages/circuit_vision_native` (`dartcv4: 2.3.3`) off the UI thread.
 class DartCvVisionLineExtractor
-    implements VisionLineExtractor, DebugVisionLineExtractor {
+    implements
+        VisionLineExtractor,
+        DebugVisionLineExtractor,
+        ModelInputVisionLineExtractor {
   DartCvVisionLineExtractor({
     this.config = const LineExtractionConfig.realPhoto(),
     VisionTimingLogger? timingLogger,
@@ -80,12 +83,67 @@ class DartCvVisionLineExtractor
     );
   }
 
+  @override
+  Future<LetterboxInput> prepareModelInput(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+    int inputSize = 640,
+  }) async {
+    try {
+      return await _engine.prepareModelInput(
+        imageBytes,
+        cropRect: NormalizedCropRect(
+          left: cropRect.left,
+          top: cropRect.top,
+          right: cropRect.right,
+          bottom: cropRect.bottom,
+        ),
+        quarterTurns: quarterTurns,
+        inputSize: inputSize,
+      );
+    } on VisionNativeException catch (e) {
+      throw VisionLineException(e.persianMessage, detail: e.detail);
+    } catch (e) {
+      throw VisionLineException(
+        'خطا در آماده‌سازی تصویر برای مدل تشخیص اجزا.',
+        detail: e.toString(),
+      );
+    }
+  }
+
+  @override
+  Future<VisionLineOutput> extractLinesMasked(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+    List<PixelBox> excludeBoxes = const [],
+    bool includeDebugMasks = true,
+    VisionLineTuning tuning = VisionLineTuning.defaults,
+  }) {
+    final effectiveConfig = config.copyWith(
+      adaptiveThresholdC: tuning.adaptiveThresholdC,
+      minLineLengthRatio: tuning.minLineLengthRatio,
+      bridgeGapRatio: tuning.bridgeGapRatio,
+      mergeGapRatio: tuning.mergeGapRatio,
+    );
+    return _runExtract(
+      imageBytes,
+      cropRect: cropRect,
+      quarterTurns: quarterTurns,
+      effectiveConfig: effectiveConfig,
+      includeDebugMasks: includeDebugMasks,
+      excludeBoxes: excludeBoxes,
+    );
+  }
+
   Future<VisionLineOutput> _runExtract(
     Uint8List imageBytes, {
     required VisionCropRect cropRect,
     required int quarterTurns,
     required LineExtractionConfig effectiveConfig,
     required bool includeDebugMasks,
+    List<PixelBox> excludeBoxes = const [],
   }) async {
     try {
       final result = await _engine.extractLines(
@@ -99,6 +157,7 @@ class DartCvVisionLineExtractor
         quarterTurns: quarterTurns,
         config: effectiveConfig,
         includeDebugMasks: includeDebugMasks,
+        excludeBoxes: excludeBoxes,
       );
       return VisionLineOutput(
         width: result.width,

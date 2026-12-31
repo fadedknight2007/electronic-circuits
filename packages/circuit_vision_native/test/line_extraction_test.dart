@@ -312,5 +312,108 @@ void main() {
         reason: 'Expected short vertical stub to survive in ${res.segments}',
       );
     });
+
+    test(
+      'prepareModelInput produces [1,3,640,640] NCHW BGR 0..255 top-left pad 114',
+      () {
+        // Create 800x400 image with known solid BGR color (B=20, G=120, R=240).
+        // After top-left letterbox to 640x640: scale=0.8, content occupies 640x320.
+        final png = _renderSyntheticPng(800, 400, (c) {
+          c.setTo(cv.Scalar(20, 120, 240, 0));
+        });
+
+        final input = prepareModelInputSyncForTest(png, inputSize: 640);
+        expect(input.srcWidth, 800);
+        expect(input.srcHeight, 400);
+        expect(input.inputSize, 640);
+        expect(input.scale, closeTo(0.8, 1e-6));
+        expect(input.tensor.length, 3 * 640 * 640);
+        expect(input.uprightPngBytes, isNotEmpty);
+
+        const hw = 640 * 640;
+        // Top-left content pixel (x=10, y=10) -> B=20, G=120, R=240
+        const topLeftIdx = 10 * 640 + 10;
+        expect(input.tensor[topLeftIdx], closeTo(20.0, 1.0));
+        expect(input.tensor[hw + topLeftIdx], closeTo(120.0, 1.0));
+        expect(input.tensor[2 * hw + topLeftIdx], closeTo(240.0, 1.0));
+
+        // Bottom content row (x=639, y=319) -> still BGR (20, 120, 240)
+        const botContentIdx = 319 * 640 + 639;
+        expect(input.tensor[botContentIdx], closeTo(20.0, 1.0));
+        expect(input.tensor[hw + botContentIdx], closeTo(120.0, 1.0));
+        expect(input.tensor[2 * hw + botContentIdx], closeTo(240.0, 1.0));
+
+        // Bottom padding region (x=10, y=325) -> exact 114.0 on all 3 channels
+        const padIdx = 325 * 640 + 10;
+        expect(input.tensor[padIdx], closeTo(114.0, 0.01));
+        expect(input.tensor[hw + padIdx], closeTo(114.0, 0.01));
+        expect(input.tensor[2 * hw + padIdx], closeTo(114.0, 0.01));
+      },
+    );
+
+    test(
+      'prepareModelInput matches rotation and crop dimensions',
+      () {
+        // 800x600 -> 90° CW -> 600x800 -> right half crop -> 300x800
+        // Letterbox to 640: scale = 640/800 = 0.8 -> content is 240x640, right pad is 114.
+        final png = _renderSyntheticPng(800, 600, (c) {
+          c.setTo(cv.Scalar(10, 50, 200, 0));
+        });
+        final input = prepareModelInputSyncForTest(
+          png,
+          quarterTurns: 1,
+          cropRect: const NormalizedCropRect(
+            left: 0.5,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+          ),
+          inputSize: 640,
+        );
+        expect(input.srcWidth, 300);
+        expect(input.srcHeight, 800);
+        expect(input.scale, closeTo(0.8, 1e-6));
+        const hw = 640 * 640;
+        expect(input.tensor[10 * 640 + 10], closeTo(10.0, 1.0)); // content B
+        expect(input.tensor[10 * 640 + 250], closeTo(114.0, 0.01)); // right pad
+        expect(input.tensor[hw + 10 * 640 + 250], closeTo(114.0, 0.01));
+      },
+    );
+
+    test(
+      'excludeBoxes erases strokes inside masked region while keeping adjacent wires',
+      () {
+        final png = _renderSyntheticPng(800, 600, (c) {
+          final black = cv.Scalar(0, 0, 0, 0);
+          // Continuous horizontal wire from x=100 to x=700 at y=300.
+          cv.line(
+            c,
+            cv.Point(100, 300),
+            cv.Point(700, 300),
+            black,
+            thickness: 4,
+          );
+          // Extra horizontal stroke inside masked box (x=320..480, y=280..320)
+          cv.rectangle(c, cv.Rect(330, 270, 140, 60), black, thickness: 3);
+        });
+
+        final masked = extractLinesSyncForTest(
+          png,
+          excludeBoxes: [PixelBox(320, 260, 480, 340)],
+        );
+        // Must split into two adjacent horizontal wire segments: [100..320] and [480..700].
+        expect(masked.segments, hasLength(2));
+        expect(
+          masked.segments.any((s) => _matchesSegment(s, 100, 300, 320, 300, 6)),
+          isTrue,
+          reason: 'Expected left wire preserved up to mask edge: ${masked.segments}',
+        );
+        expect(
+          masked.segments.any((s) => _matchesSegment(s, 480, 300, 700, 300, 6)),
+          isTrue,
+          reason: 'Expected right wire preserved from mask edge: ${masked.segments}',
+        );
+      },
+    );
   });
 }

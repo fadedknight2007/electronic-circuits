@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "S": 640,
+  "input_name": "images",
+  "input_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "input_format": "BGR_float32_0_255_letterbox_top_left_pad114",
+  "output_name": "output",
+  "output_shape": [
+    1,
+    8400,
+    27
+  ],
+  "decode_in_inference": true,
+  "classes": [
+    "resistor_h",
+    "resistor_v",
+    "vsrc_up",
+    "vsrc_right",
+    "vsrc_down",
+    "vsrc_left",
+    "isrc_up",
+    "isrc_right",
+    "isrc_down",
+    "isrc_left",
+    "dvsrc_up",
+    "dvsrc_right",
+    "dvsrc_down",
+    "dvsrc_left",
+    "disrc_up",
+    "disrc_right",
+    "disrc_down",
+    "disrc_left",
+    "ground",
+    "junction",
+    "text",
+    "unsupported"
+  ],
+  "sha256": "770597a8cf6b34857b649c96376175ccd5f6b64f55eea3c9733d69ceb246aa8d",
+  "size_bytes": 3887456,
+  "model_file": "yolox_nano_circuit22_v1.onnx"
+}

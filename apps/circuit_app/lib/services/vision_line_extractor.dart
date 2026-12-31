@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:circuit_vision/circuit_vision.dart';
+import 'package:circuit_vision_native/circuit_vision_native.dart'
+    show LetterboxInput;
 
 /// Normalized crop rectangle in `[0, 1]` relative to the rotated upright image.
 class VisionCropRect {
@@ -183,6 +185,26 @@ abstract interface class DebugVisionLineExtractor {
     Uint8List imageBytes, {
     VisionCropRect cropRect = VisionCropRect.full,
     int quarterTurns = 0,
+    bool includeDebugMasks = true,
+    VisionLineTuning tuning = VisionLineTuning.defaults,
+  });
+}
+
+/// Optional V2c interface for preparing exact `[1,3,640,640]` model input
+/// tensors and extracting wires after masking out detected symbols & text.
+abstract interface class ModelInputVisionLineExtractor {
+  Future<LetterboxInput> prepareModelInput(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+    int inputSize = 640,
+  });
+
+  Future<VisionLineOutput> extractLinesMasked(
+    Uint8List imageBytes, {
+    VisionCropRect cropRect = VisionCropRect.full,
+    int quarterTurns = 0,
+    List<PixelBox> excludeBoxes = const [],
     bool includeDebugMasks = true,
     VisionLineTuning tuning = VisionLineTuning.defaults,
   });

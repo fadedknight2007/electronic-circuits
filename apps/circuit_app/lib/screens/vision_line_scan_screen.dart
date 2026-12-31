@@ -1,31 +1,49 @@
+import 'dart:async' show unawaited;
+import 'dart:typed_data';
+
+import 'package:circuit_core/circuit_core.dart';
+import 'package:circuit_vision/circuit_vision.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, debugPrint, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/dartcv_vision_line_extractor.dart';
 import '../services/vision_image_picker.dart';
 import '../services/vision_line_extractor.dart';
 import '../utils/typography.dart';
+import '../vision/circuit_detector.dart';
+import '../vision/onnx_circuit_detector.dart';
+import '../vision/yolox_circuit_decoder.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/vision_crop_editor.dart';
 import '../widgets/vision_segment_debug_overlay.dart';
+import 'vision_review_screen.dart';
 
-/// V2b screen: pick JPEG/PNG image (Android: camera + gallery; Windows: file),
-/// crop and rotate by 90° steps, extract H/V line segments off the UI thread,
-/// and inspect the debug segment overlay (no components created in V2b).
+/// V2b/V2c screen: pick JPEG/PNG image (Android: camera + gallery; Windows: file),
+/// crop and rotate by 90° steps, run on-device YOLOX-Nano circuit detection +
+/// masked H/V wire extraction off the UI thread, inspect the preview overlay,
+/// and proceed to [VisionReviewScreen] (`V2a`) to return a confirmed [Schematic].
 class VisionLineScanScreen extends StatefulWidget {
   const VisionLineScanScreen({
     super.key,
     this.extractor,
     this.imagePicker,
+    this.detector,
     this.isAndroidOverride,
+    this.enableOnDeviceDetection = true,
   });
 
   final VisionLineExtractor? extractor;
   final VisionImagePicker? imagePicker;
 
+  /// Optional injected detector (widget tests pass a fast fake without ORT).
+  final CircuitDetector? detector;
+
   /// Optional test hook to verify Android vs Windows button visibility.
   final bool? isAndroidOverride;
+
+  /// Enables on-device V2c YOLOX detection before masked wire extraction.
+  final bool enableOnDeviceDetection;
 
   @override
   State<VisionLineScanScreen> createState() => _VisionLineScanScreenState();
@@ -37,16 +55,24 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
 
   late final VisionLineExtractor _extractor;
   late final VisionImagePicker _imagePicker;
+  CircuitDetector? _ownedDetector;
 
   PickedVisionImage? _picked;
   VisionPreviewImage? _preview;
   VisionLineOutput? _output;
+  DecodedCircuitDetections? _decoded;
+  VisionInput? _visionInput;
+  Uint8List? _uprightPngBytes;
+  int? _onnxMs;
+  int? _decodeMs;
+  String? _detectorWarning;
 
   int _quarterTurns = 0;
   VisionCropRect _cropRect = VisionCropRect.full;
   VisionPreviewMode _previewMode = VisionPreviewMode.finalLines;
   VisionLineTuning _tuning = VisionLineTuning.defaults;
   bool _showOverlaySegments = true;
+  bool _showDetections = true;
   bool _showTimings = false;
   bool _busy = false;
   String? _busyMessage;
@@ -56,11 +82,26 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
       widget.isAndroidOverride ??
       defaultTargetPlatform == TargetPlatform.android;
 
+  CircuitDetector _getOrCreateDetector() {
+    if (widget.detector != null) return widget.detector!;
+    return _ownedDetector ??= OnnxCircuitDetector();
+  }
+
   @override
   void initState() {
     super.initState();
     _extractor = widget.extractor ?? DartCvVisionLineExtractor();
     _imagePicker = widget.imagePicker ?? PlatformVisionImagePicker();
+  }
+
+  @override
+  void dispose() {
+    final owned = _ownedDetector;
+    _ownedDetector = null;
+    if (owned != null) {
+      unawaited(owned.dispose());
+    }
+    super.dispose();
   }
 
   Future<void> _pickImage(VisionImagePickSource source) async {
@@ -85,6 +126,12 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
         _picked = picked;
         _preview = preview;
         _output = null;
+        _decoded = null;
+        _visionInput = null;
+        _uprightPngBytes = null;
+        _onnxMs = null;
+        _decodeMs = null;
+        _detectorWarning = null;
         _quarterTurns = 0;
         _cropRect = VisionCropRect.full;
         _busy = false;
@@ -108,18 +155,74 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
     }
   }
 
-  Future<void> _extractLines({bool resetPreviewMode = true}) async {
+  Future<void> _extractLines({
+    bool resetPreviewMode = true,
+    bool reuseDetections = false,
+  }) async {
     final picked = _picked;
     if (picked == null) return;
     setState(() {
       _busy = true;
-      _busyMessage = 'در حال پردازش تصویر و استخراج خطوط…';
+      _busyMessage = reuseDetections
+          ? 'در حال استخراج مجدد خطوط سیم…'
+          : 'در حال تشخیص اجزا و استخراج خطوط مدار…';
       _errorMessage = null;
+      if (!reuseDetections) {
+        _detectorWarning = null;
+      }
     });
     try {
-      final VisionLineOutput output;
       final extractor = _extractor;
-      if (extractor is DebugVisionLineExtractor) {
+      DecodedCircuitDetections? decoded = reuseDetections ? _decoded : null;
+      Uint8List? uprightPngBytes = reuseDetections ? _uprightPngBytes : null;
+      int? onnxMs = reuseDetections ? _onnxMs : null;
+      int? decodeMs = reuseDetections ? _decodeMs : null;
+      String? detectorWarning = reuseDetections ? _detectorWarning : null;
+
+      // V2c on-device detection when supported by extractor.
+      final canDetect =
+          widget.enableOnDeviceDetection &&
+          extractor is ModelInputVisionLineExtractor;
+      if (canDetect && !reuseDetections) {
+        try {
+          final modelExtractor = extractor as ModelInputVisionLineExtractor;
+          final modelInput = await modelExtractor.prepareModelInput(
+            picked.bytes,
+            cropRect: _cropRect,
+            quarterTurns: _quarterTurns,
+            inputSize: 640,
+          );
+          final run = await _getOrCreateDetector().detect(
+            modelInput,
+            confThreshold: YoloxCircuitDecoder.defaultConfThreshold,
+          );
+          decoded = run.decoded;
+          uprightPngBytes = modelInput.uprightPngBytes;
+          onnxMs = run.onnxMs;
+          decodeMs = run.decodeMs;
+        } catch (e) {
+          decoded = null;
+          uprightPngBytes = null;
+          onnxMs = null;
+          decodeMs = null;
+          detectorWarning =
+              'تشخیص خودکار اجزا انجام نشد؛ نمایش فقط خطوط سیم (V2b) فعال شد.';
+          debugPrint('[V2c fallback] $e');
+        }
+      }
+
+      final VisionLineOutput output;
+      if (extractor is ModelInputVisionLineExtractor) {
+        final modelExtractor = extractor as ModelInputVisionLineExtractor;
+        output = await modelExtractor.extractLinesMasked(
+          picked.bytes,
+          cropRect: _cropRect,
+          quarterTurns: _quarterTurns,
+          excludeBoxes: decoded?.excludeBoxes ?? const [],
+          includeDebugMasks: true,
+          tuning: _tuning,
+        );
+      } else if (extractor is DebugVisionLineExtractor) {
         final debugExtractor = extractor as DebugVisionLineExtractor;
         output = await debugExtractor.extractLinesWithDebug(
           picked.bytes,
@@ -135,12 +238,26 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
           quarterTurns: _quarterTurns,
         );
       }
+
+      final VisionInput? builtInput = decoded?.toVisionInput(
+        width: output.width,
+        height: output.height,
+        segments: output.segments,
+      );
+
       if (!mounted) return;
       setState(() {
         _output = output;
+        _decoded = decoded;
+        _visionInput = builtInput;
+        _uprightPngBytes = uprightPngBytes ?? output.overlayImageBytes;
+        _onnxMs = onnxMs;
+        _decodeMs = decodeMs;
+        _detectorWarning = detectorWarning;
         if (resetPreviewMode) {
           _previewMode = VisionPreviewMode.finalLines;
           _showOverlaySegments = true;
+          _showDetections = true;
         }
         _busy = false;
         _busyMessage = null;
@@ -163,6 +280,22 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
     }
   }
 
+  Future<void> _openVisionReview() async {
+    final input = _visionInput;
+    if (input == null) return;
+    final png = _uprightPngBytes ?? _output?.overlayImageBytes;
+    final confirmed = await Navigator.of(context).push<Schematic>(
+      MaterialPageRoute(
+        builder: (_) => VisionReviewScreen(
+          initialInput: input,
+          sourceImage: png != null ? MemoryImage(png) : null,
+        ),
+      ),
+    );
+    if (!mounted || confirmed == null) return;
+    Navigator.of(context).pop<Schematic>(confirmed);
+  }
+
   void _rotate90() {
     setState(() {
       _quarterTurns = (_quarterTurns + 1) % 4;
@@ -181,9 +314,33 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'اسکن تصویر و استخراج خطوط (V2b)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Flexible(
+              child: Text(
+                'اسکن تصویر مدار',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: colorScheme.tertiaryContainer,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'آزمایشی V2c',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.onTertiaryContainer,
+                ),
+              ),
+            ),
+          ],
         ),
         actions: [
           if (_preview != null && !_busy)
@@ -194,6 +351,10 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                 _picked = null;
                 _preview = null;
                 _output = null;
+                _decoded = null;
+                _visionInput = null;
+                _uprightPngBytes = null;
+                _detectorWarning = null;
                 _errorMessage = null;
               }),
             ),
@@ -241,6 +402,13 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
               if (_errorMessage != null) ...[
                 const SizedBox(height: 10),
                 ErrorBanner(title: 'خطای تصویر', message: _errorMessage!),
+              ],
+              if (_detectorWarning != null) ...[
+                const SizedBox(height: 8),
+                ErrorBanner(
+                  title: 'هشدار تشخیص خودکار',
+                  message: _detectorWarning!,
+                ),
               ],
               const SizedBox(height: 10),
               Expanded(child: _buildStageContent(colorScheme)),
@@ -404,7 +572,7 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
 
   void _resetTuning() {
     setState(() => _tuning = VisionLineTuning.defaults);
-    _extractLines(resetPreviewMode: false);
+    _extractLines(resetPreviewMode: false, reuseDetections: _decoded != null);
   }
 
   Widget _buildPreviewModeToggle() {
@@ -478,8 +646,10 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                       onChanged: (v) => setState(
                         () => _tuning = _tuning.copyWith(adaptiveThresholdC: v),
                       ),
-                      onChangeEnd: (_) =>
-                          _extractLines(resetPreviewMode: false),
+                      onChangeEnd: (_) => _extractLines(
+                        resetPreviewMode: false,
+                        reuseDetections: _decoded != null,
+                      ),
                     ),
                     _buildSliderRow(
                       sliderKey: const Key('vision_slider_min_length'),
@@ -493,8 +663,10 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                       onChanged: (v) => setState(
                         () => _tuning = _tuning.copyWith(minLineLengthRatio: v),
                       ),
-                      onChangeEnd: (_) =>
-                          _extractLines(resetPreviewMode: false),
+                      onChangeEnd: (_) => _extractLines(
+                        resetPreviewMode: false,
+                        reuseDetections: _decoded != null,
+                      ),
                     ),
                     _buildSliderRow(
                       sliderKey: const Key('vision_slider_bridge_gap'),
@@ -508,8 +680,10 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                       onChanged: (v) => setState(
                         () => _tuning = _tuning.copyWith(bridgeGapRatio: v),
                       ),
-                      onChangeEnd: (_) =>
-                          _extractLines(resetPreviewMode: false),
+                      onChangeEnd: (_) => _extractLines(
+                        resetPreviewMode: false,
+                        reuseDetections: _decoded != null,
+                      ),
                     ),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
@@ -584,10 +758,12 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
   }
 
   Widget _buildOverlayStage(VisionLineOutput output, ColorScheme colorScheme) {
+    final decoded = _decoded;
     final horizontalCount = output.segments
         .where((s) => (s.p2.x - s.p1.x).abs() >= (s.p2.y - s.p1.y).abs())
         .length;
     final verticalCount = output.segments.length - horizontalCount;
+    final totalDetectMs = (_onnxMs ?? 0) + (_decodeMs ?? 0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -599,6 +775,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
             output: output,
             showSegments: _showOverlaySegments,
             previewMode: _previewMode,
+            detections: decoded?.detections ?? const [],
+            showDetections: _showDetections,
           ),
         ),
         const SizedBox(height: 8),
@@ -614,55 +792,94 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
             children: [
               Wrap(
                 spacing: 12,
-                runSpacing: 6,
+                runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   Text(
-                    'خطوط استخراج‌شده: ${output.segments.length} '
-                    '(افقی: $horizontalCount، عمودی: $verticalCount)',
+                    decoded != null
+                        ? 'اجزا: ${decoded.components.length} • '
+                              'گره: ${decoded.junctions.length} • '
+                              'متن: ${decoded.texts.length} • '
+                              'سیم: ${output.segments.length}'
+                        : 'خطوط استخراج‌شده: ${output.segments.length} '
+                              '(افقی: $horizontalCount، عمودی: $verticalCount)',
                     style: const TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text('نمایش خطوط', style: TextStyle(fontSize: 12)),
-                      const SizedBox(width: 4),
-                      Switch(
-                        key: const Key('vision_toggle_overlay_switch'),
-                        value: _showOverlaySegments,
-                        onChanged: _previewMode == VisionPreviewMode.finalLines
-                            ? (v) => setState(() => _showOverlaySegments = v)
-                            : null,
+                      if (decoded != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('اجزا', style: TextStyle(fontSize: 11.5)),
+                            Switch(
+                              key: const Key('vision_toggle_detections_switch'),
+                              value: _showDetections,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onChanged:
+                                  _previewMode == VisionPreviewMode.finalLines
+                                  ? (v) => setState(() => _showDetections = v)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('خطوط', style: TextStyle(fontSize: 11.5)),
+                          Switch(
+                            key: const Key('vision_toggle_overlay_switch'),
+                            value: _showOverlaySegments,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged:
+                                _previewMode == VisionPreviewMode.finalLines
+                                ? (v) =>
+                                      setState(() => _showOverlaySegments = v)
+                                : null,
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      'در نسخه V2b فقط خطوط سیم استخراج می‌شوند؛ بازسازی خودکار مدار در نسخه V2c اضافه خواهد شد.',
+                      decoded != null
+                          ? 'تشخیص آفلاین V2c آماده است؛ مقادیر المان‌ها در صفحهٔ بازبینی وارد می‌شوند.'
+                          : 'در نسخه V2b فقط خطوط سیم استخراج می‌شوند؛ بازسازی خودکار مدار در نسخه V2c اضافه خواهد شد.',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
                   TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
                     onPressed: () =>
                         setState(() => _showTimings = !_showTimings),
                     child: Text(
-                      '${output.timings.totalMs} ms',
+                      decoded != null
+                          ? '$totalDetectMs + ${output.timings.totalMs} ms'
+                          : '${output.timings.totalMs} ms',
                       style: engineeringTextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -674,15 +891,20 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                 Directionality(
                   textDirection: TextDirection.ltr,
                   child: Text(
-                    'EXIF=${output.exifOrientation}  •  '
-                    'work=${output.workWidth}×${output.workHeight}  •  '
-                    'decode=${output.timings.decodeMs}ms  '
-                    'crop/rot=${output.timings.rotateCropMs}ms  '
-                    'scale=${output.timings.downscaleMs}ms  '
-                    'morph=${output.timings.thresholdMorphMs}ms  '
-                    'extract=${output.timings.extractSegmentsMs}ms',
+                    decoded != null
+                        ? 'detect=${_onnxMs ?? 0}ms  decode=${_decodeMs ?? 0}ms  '
+                              'wires=${output.timings.totalMs}ms  '
+                              'compNMS=-${decoded.suppressedByComponentNms}  '
+                              'work=${output.workWidth}×${output.workHeight}'
+                        : 'EXIF=${output.exifOrientation}  •  '
+                              'work=${output.workWidth}×${output.workHeight}  •  '
+                              'decode=${output.timings.decodeMs}ms  '
+                              'crop/rot=${output.timings.rotateCropMs}ms  '
+                              'scale=${output.timings.downscaleMs}ms  '
+                              'morph=${output.timings.thresholdMorphMs}ms  '
+                              'extract=${output.timings.extractSegmentsMs}ms',
                     style: engineeringTextStyle(
-                      fontSize: 10.5,
+                      fontSize: 10,
                       color: colorScheme.onSurfaceVariant,
                     ),
                   ),
@@ -691,31 +913,52 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         _buildTuningControls(colorScheme),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
-          alignment: WrapAlignment.end,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            OutlinedButton.icon(
-              key: const Key('vision_back_to_crop_button'),
-              onPressed: () => setState(() => _output = null),
-              icon: const Icon(Icons.crop_rounded, size: 18),
-              label: const Text('بازگشت به برش'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('vision_back_to_crop_button'),
+                  onPressed: () => setState(() {
+                    _output = null;
+                    _detectorWarning = null;
+                  }),
+                  icon: const Icon(Icons.crop_rounded, size: 17),
+                  label: const Text('بازگشت به برش'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('vision_new_image_button'),
+                  onPressed: () => setState(() {
+                    _picked = null;
+                    _preview = null;
+                    _output = null;
+                    _decoded = null;
+                    _visionInput = null;
+                    _uprightPngBytes = null;
+                    _detectorWarning = null;
+                    _errorMessage = null;
+                  }),
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),
+                  label: const Text('تصویر جدید'),
+                ),
+              ],
             ),
-            FilledButton.icon(
-              key: const Key('vision_new_image_button'),
-              onPressed: () => setState(() {
-                _picked = null;
-                _preview = null;
-                _output = null;
-                _errorMessage = null;
-              }),
-              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-              label: const Text('تصویر جدید'),
-            ),
+            if (_visionInput != null)
+              FilledButton.icon(
+                key: const Key('vision_open_review_button'),
+                onPressed: _openVisionReview,
+                icon: const Icon(Icons.fact_check_outlined, size: 18),
+                label: const Text('بازبینی و ورود به ویرایشگر'),
+              ),
           ],
         ),
       ],

@@ -1,3 +1,4 @@
+export 'package:circuit_vision/circuit_vision.dart' show PixelBox;
 export 'src/config.dart';
 export 'src/errors.dart';
 export 'src/exif.dart';

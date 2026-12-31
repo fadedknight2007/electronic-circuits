@@ -32,6 +32,17 @@ abstract class VisionNativeEngine {
     int quarterTurns = 0,
     LineExtractionConfig config = const LineExtractionConfig(),
     bool includeDebugMasks = false,
+    List<PixelBox> excludeBoxes = const [],
+  });
+
+  /// Runs the exact same EXIF + 90° rotate + crop pass as [extractLines] and
+  /// returns a top-left letterboxed BGR NCHW float32 (`0..255`, pad `114`)
+  /// tensor plus upright PNG bytes for `VisionReviewScreen.sourceImage`.
+  Future<LetterboxInput> prepareModelInput(
+    Uint8List imageBytes, {
+    NormalizedCropRect cropRect = NormalizedCropRect.full,
+    int quarterTurns = 0,
+    int inputSize = 640,
   });
 }
 
@@ -66,10 +77,12 @@ class DartCvVisionEngine implements VisionNativeEngine {
     int quarterTurns = 0,
     LineExtractionConfig config = const LineExtractionConfig(),
     bool includeDebugMasks = false,
+    List<PixelBox> excludeBoxes = const [],
   }) async {
     final copy = Uint8List.fromList(imageBytes);
     final clampedCrop = cropRect.clamp();
     final normalizedTurns = ((quarterTurns % 4) + 4) % 4;
+    final boxCopy = List<PixelBox>.of(excludeBoxes, growable: false);
     final result = await Isolate.run(
       () => _extractLinesSync(
         copy,
@@ -77,13 +90,42 @@ class DartCvVisionEngine implements VisionNativeEngine {
         normalizedTurns,
         config,
         includeDebugMasks: includeDebugMasks,
+        excludeBoxes: boxCopy,
       ),
     );
     timingLogger?.call(
       '[V2b extract] cropped=${result.width}x${result.height}, '
       'work=${result.workWidth}x${result.workHeight}, '
-      'exif=${result.exifOrientation}, segments=${result.segments.length}, '
-      '${result.timings}',
+      'exif=${result.exifOrientation}, masked=${boxCopy.length}, '
+      'segments=${result.segments.length}, ${result.timings}',
+    );
+    return result;
+  }
+
+  @override
+  Future<LetterboxInput> prepareModelInput(
+    Uint8List imageBytes, {
+    NormalizedCropRect cropRect = NormalizedCropRect.full,
+    int quarterTurns = 0,
+    int inputSize = 640,
+  }) async {
+    final copy = Uint8List.fromList(imageBytes);
+    final clampedCrop = cropRect.clamp();
+    final normalizedTurns = ((quarterTurns % 4) + 4) % 4;
+    final sw = Stopwatch()..start();
+    final result = await Isolate.run(
+      () => _prepareModelInputSync(
+        copy,
+        clampedCrop,
+        normalizedTurns,
+        inputSize,
+      ),
+    );
+    sw.stop();
+    timingLogger?.call(
+      '[V2c tensor] src=${result.srcWidth}x${result.srcHeight}, '
+      'S=${result.inputSize}, scale=${result.scale.toStringAsFixed(4)}, '
+      'prep=${sw.elapsedMilliseconds}ms',
     );
     return result;
   }
@@ -104,12 +146,28 @@ LineExtractionResult extractLinesSyncForTest(
   int quarterTurns = 0,
   LineExtractionConfig config = const LineExtractionConfig(),
   bool includeDebugMasks = false,
+  List<PixelBox> excludeBoxes = const [],
 }) => _extractLinesSync(
   imageBytes,
   cropRect.clamp(),
   ((quarterTurns % 4) + 4) % 4,
   config,
   includeDebugMasks: includeDebugMasks,
+  excludeBoxes: excludeBoxes,
+);
+
+/// Runs model input tensor preparation synchronously on the current isolate.
+/// Exposed for native unit tests.
+LetterboxInput prepareModelInputSyncForTest(
+  Uint8List imageBytes, {
+  NormalizedCropRect cropRect = NormalizedCropRect.full,
+  int quarterTurns = 0,
+  int inputSize = 640,
+}) => _prepareModelInputSync(
+  imageBytes,
+  cropRect.clamp(),
+  ((quarterTurns % 4) + 4) % 4,
+  inputSize,
 );
 
 ImagePreviewResult _preparePreviewSync(
@@ -166,12 +224,125 @@ ImagePreviewResult _preparePreviewSync(
   }
 }
 
+LetterboxInput _prepareModelInputSync(
+  Uint8List imageBytes,
+  NormalizedCropRect cropRect,
+  int quarterTurns,
+  int inputSize,
+) {
+  if (inputSize <= 0) {
+    throw const VisionNativeException(
+      VisionNativeErrorCode.processingFailed,
+      'اندازه ورودی مدل نامعتبر است.',
+    );
+  }
+  detectSupportedImageFormat(imageBytes);
+  final exifOrientation = parseExifOrientation(imageBytes);
+
+  cv.Mat? decoded;
+  cv.Mat? oriented;
+  cv.Mat? rotated;
+  cv.Mat? cropped;
+  cv.Mat? previewPngMat;
+  cv.Mat? resized;
+  cv.Mat? padded;
+
+  try {
+    decoded = _decodeIgnoringExif(imageBytes);
+    oriented = _applyExifOrientation(decoded, exifOrientation);
+    rotated = _applyQuarterTurns(oriented, quarterTurns);
+    cropped = _cropMat(rotated, cropRect);
+    final srcWidth = cropped.cols;
+    final srcHeight = cropped.rows;
+
+    // Encode upright display image (capped to 1600 long side to keep memory light).
+    previewPngMat = _downscaleIfNeeded(cropped, 1600);
+    final (okPng, uprightPngBytes) = cv.imencode('.png', previewPngMat);
+    if (!okPng || uprightPngBytes.isEmpty) {
+      throw const VisionNativeException(
+        VisionNativeErrorCode.processingFailed,
+        'آماده‌سازی تصویر برای تشخیص اجزا با خطا مواجه شد.',
+      );
+    }
+
+    // Exact SPEC_VISION_ONDEVICE.md preprocessing:
+    // BGR, 0..255, float32, NCHW [1, 3, S, S], top-left letterbox pad 114.
+    final scale = math.min(inputSize / srcHeight, inputSize / srcWidth);
+    final newW = math.max(1, (srcWidth * scale).round()).clamp(1, inputSize);
+    final newH = math.max(1, (srcHeight * scale).round()).clamp(1, inputSize);
+
+    resized = cv.resize(
+      cropped,
+      (newW, newH),
+      interpolation: cv.INTER_LINEAR,
+    );
+    padded = cv.Mat.fromScalar(
+      inputSize,
+      inputSize,
+      cv.MatType.CV_8UC3,
+      cv.Scalar(114, 114, 114, 0),
+    );
+    final roi = padded.region(cv.Rect(0, 0, newW, newH));
+    try {
+      resized.copyTo(roi);
+    } finally {
+      roi.dispose();
+    }
+
+    final hw = inputSize * inputSize;
+    final tensor = Float32List(3 * hw);
+    final bgr = padded.data;
+    final gOffset = hw;
+    final rOffset = 2 * hw;
+    for (var i = 0; i < hw; i++) {
+      final px = i * 3;
+      tensor[i] = bgr[px].toDouble(); // B
+      tensor[gOffset + i] = bgr[px + 1].toDouble(); // G
+      tensor[rOffset + i] = bgr[px + 2].toDouble(); // R
+    }
+
+    return LetterboxInput(
+      tensor: tensor,
+      scale: scale,
+      srcWidth: srcWidth,
+      srcHeight: srcHeight,
+      inputSize: inputSize,
+      uprightPngBytes: uprightPngBytes,
+    );
+  } on VisionNativeException {
+    rethrow;
+  } catch (e) {
+    throw VisionNativeException(
+      VisionNativeErrorCode.processingFailed,
+      'خطا در آماده‌سازی ورودی مدل تشخیص اجزا.',
+      detail: e.toString(),
+    );
+  } finally {
+    padded?.dispose();
+    resized?.dispose();
+    if (previewPngMat != null && !identical(previewPngMat, cropped)) {
+      previewPngMat.dispose();
+    }
+    if (cropped != null && !identical(cropped, rotated)) {
+      cropped.dispose();
+    }
+    if (rotated != null && !identical(rotated, oriented)) {
+      rotated.dispose();
+    }
+    if (oriented != null && !identical(oriented, decoded)) {
+      oriented.dispose();
+    }
+    decoded?.dispose();
+  }
+}
+
 LineExtractionResult _extractLinesSync(
   Uint8List imageBytes,
   NormalizedCropRect cropRect,
   int quarterTurns,
   LineExtractionConfig config, {
   required bool includeDebugMasks,
+  List<PixelBox> excludeBoxes = const [],
 }) {
   final totalSw = Stopwatch()..start();
   final stageSw = Stopwatch()..start();
@@ -271,6 +442,27 @@ LineExtractionResult _extractLinesSync(
     );
     if (minSpeckleArea > 1) {
       _removeSmallSpecklesInPlace(binary, minSpeckleArea);
+    }
+
+    // Mask out detected component/text regions BEFORE H/V morphological openings.
+    if (excludeBoxes.isNotEmpty) {
+      final invScaleX = workWidth / croppedWidth;
+      final invScaleY = workHeight / croppedHeight;
+      final black = cv.Scalar.all(0);
+      for (final box in excludeBoxes) {
+        final x0 = (box.left * invScaleX).floor().clamp(0, workWidth - 1);
+        final y0 = (box.top * invScaleY).floor().clamp(0, workHeight - 1);
+        final x1 = (box.right * invScaleX).ceil().clamp(0, workWidth);
+        final y1 = (box.bottom * invScaleY).ceil().clamp(0, workHeight);
+        if (x1 > x0 && y1 > y0) {
+          cv.rectangle(
+            binary,
+            cv.Rect(x0, y0, x1 - x0, y1 - y0),
+            black,
+            thickness: -1,
+          );
+        }
+      }
     }
 
     // 5. Separate horizontal and vertical morphological openings.

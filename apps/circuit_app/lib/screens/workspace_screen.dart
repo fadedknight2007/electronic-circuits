@@ -456,11 +456,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> _openVisionLineScan() async {
-    await Navigator.of(context).push<void>(
+    final imported = await Navigator.of(context).push<Schematic>(
       MaterialPageRoute(
         builder: (context) => const VisionLineScanScreen(),
       ),
     );
+    if (!mounted || imported == null) return;
+    _applySchematic(imported, recordUndo: true, refitCanvas: true);
+    _showSnack('پیش‌نویس تشخیص تصویر به مدار اعمال شد.');
   }
 
   Future<void> _openVisionChooser() async {

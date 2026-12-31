@@ -162,3 +162,28 @@ class LineExtractionResult {
   /// (populated only when `includeDebugMasks: true`).
   final Uint8List? morphMaskPng;
 }
+
+/// Exact ONNX detector input tensor prepared using the same EXIF, rotation,
+/// and crop transform as [LineExtractionResult].
+///
+/// Layout strictly matches `SPEC_VISION_ONDEVICE.md`:
+/// - [tensor]: NCHW `[1, 3, inputSize, inputSize]` float32 BGR in `0.0..255.0`
+/// - Top-left letterbox padded with `114.0`
+/// - [scale]: `min(inputSize / srcWidth, inputSize / srcHeight)`
+class LetterboxInput {
+  const LetterboxInput({
+    required this.tensor,
+    required this.scale,
+    required this.srcWidth,
+    required this.srcHeight,
+    required this.inputSize,
+    required this.uprightPngBytes,
+  });
+
+  final Float32List tensor;
+  final double scale;
+  final int srcWidth;
+  final int srcHeight;
+  final int inputSize;
+  final Uint8List uprightPngBytes;
+}

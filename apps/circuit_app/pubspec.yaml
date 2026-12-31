@@ -42,6 +42,8 @@ dependencies:
   circuit_vision_native:
     path: ../../packages/circuit_vision_native
   image_picker: 1.2.4
+  flutter_onnxruntime: 1.10.0
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
@@ -67,6 +69,8 @@ flutter:
 
   assets:
     - assets/fonts/OFL.txt
+    - assets/models/yolox_nano_circuit22_v1.onnx
+    - assets/models/yolox_nano_circuit22_v1.manifest.json
     - assets/vision/clean.json
     - assets/vision/polarity_unknown.json
     - assets/vision/dependent_source.json
