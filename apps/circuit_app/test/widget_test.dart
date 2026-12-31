@@ -135,6 +135,8 @@ void main() {
       expect(find.text('مخفی کردن ولتاژ گره‌ها'), findsOneWidget);
       expect(find.text('ورود / خروج JSON'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('مخفی کردن ولتاژ گره‌ها'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('مخفی کردن ولتاژ گره‌ها'));
       await tester.pumpAndSettle();
 

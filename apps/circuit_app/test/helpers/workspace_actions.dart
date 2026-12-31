@@ -9,9 +9,10 @@ Future<void> openWorkspaceDrawer(WidgetTester tester) async {
 
 Future<void> _tapDrawerItem(WidgetTester tester, Finder finder) async {
   await openWorkspaceDrawer(tester);
-  await tester.ensureVisible(finder);
+  final inDrawer = find.descendant(of: find.byType(Drawer), matching: finder);
+  await tester.ensureVisible(inDrawer);
   await tester.pumpAndSettle();
-  await tester.tap(finder);
+  await tester.tap(inDrawer);
   await tester.pumpAndSettle();
 }
 
