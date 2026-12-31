@@ -382,39 +382,40 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Capture hint banner.
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: colorScheme.primary.withValues(alpha: 0.25),
+              // Capture hint banner (shown before results so small phones have room).
+              if (_output == null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.center_focus_strong_rounded,
-                      size: 18,
-                      color: colorScheme.primary,
+                  decoration: BoxDecoration(
+                    color: colorScheme.primaryContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colorScheme.primary.withValues(alpha: 0.25),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _captureHint,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.onSurface,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.center_focus_strong_rounded,
+                        size: 18,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _captureHint,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               if (_errorMessage != null) ...[
                 const SizedBox(height: 10),
                 ErrorBanner(title: 'خطای تصویر', message: _errorMessage!),
@@ -514,6 +515,7 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
               const SizedBox(height: 6),
               Container(
                 width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 84),
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: colorScheme.surface.withValues(alpha: 0.85),
@@ -526,14 +528,16 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: SelectableText(
-                          detail,
-                          key: const Key('vision_detector_error_detail_text'),
-                          style: engineeringTextStyle(
-                            fontSize: 11,
-                            color: colorScheme.error,
+                      child: SingleChildScrollView(
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: SelectableText(
+                            detail,
+                            key: const Key('vision_detector_error_detail_text'),
+                            style: engineeringTextStyle(
+                              fontSize: 11,
+                              color: colorScheme.error,
+                            ),
                           ),
                         ),
                       ),
