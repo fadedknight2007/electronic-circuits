@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import cv2
 import numpy as np
 import pytest
@@ -187,7 +189,7 @@ def _dominant_side_pair(counts: dict[str, int], axis: str) -> str:
 
 def test_pixel_vsrc_up_rotations_and_flips() -> None:
     # The '+' symbol has MORE dark pixels than the '-' bar, so the '+' side always wins.
-    img_up, bbox = render_isolated_symbol("vsrc_up", size=240, seed=7, stroke_width=4)
+    img_up, bbox = render_isolated_symbol("vsrc_up", size=240, seed=7, stroke_width=4, variant="circle")
     assert _dominant_side_pair(_dark_quadrant_counts(img_up, bbox), "vertical") == "top"
 
     img_r90 = cv2.rotate(img_up, cv2.ROTATE_90_CLOCKWISE)
@@ -243,3 +245,69 @@ def test_pixel_isrc_up_rotations_and_flips() -> None:
     img_hflip_right = cv2.flip(img_r90, 1)
     assert remap_label("isrc_right", "hflip") == "isrc_left"
     assert _dominant_side_pair(_dark_quadrant_counts(img_hflip_right, bbox), "horizontal") == "left"
+
+
+def _longer_plate_side(img_bgr: np.ndarray, bbox: list[float], axis: str) -> str:
+    """Compare the span of the OUTERMOST plate on each side of a rotated battery symbol."""
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    x, y, bw, bh = bbox
+    cx, cy = x + bw * 0.5, y + bh * 0.5
+    half = max(bw, bh) * 0.5 + 2.0
+    x0, y0 = max(0, int(math.floor(cx - half))), max(0, int(math.floor(cy - half)))
+    x1, y1 = min(gray.shape[1], int(math.ceil(cx + half))), min(gray.shape[0], int(math.ceil(cy + half)))
+    dark = gray[y0:y1, x0:x1] < 120
+    # Exclude the narrow central wire leads by checking pixels inside the plate bands:
+    # scan from each outer edge inward until hitting the first plate line (span > 10 px).
+    if axis == "vertical":
+        row_spans = []
+        for r in range(dark.shape[0]):
+            idx = np.flatnonzero(dark[r, :])
+            row_spans.append(int(idx[-1] - idx[0] + 1) if idx.size else 0)
+        top_band = [sp for sp in row_spans[: len(row_spans) // 2] if sp > 12]
+        bot_band = [sp for sp in row_spans[len(row_spans) // 2 :] if sp > 12]
+        top_plate = top_band[0]
+        bot_plate = bot_band[-1]
+        assert abs(top_plate - bot_plate) >= 8, f"Ambiguous outer plates: top={top_plate}, bot={bot_plate}"
+        return "top" if top_plate > bot_plate else "bottom"
+
+    col_spans = []
+    for c in range(dark.shape[1]):
+        idx = np.flatnonzero(dark[:, c])
+        col_spans.append(int(idx[-1] - idx[0] + 1) if idx.size else 0)
+    left_band = [sp for sp in col_spans[: len(col_spans) // 2] if sp > 12]
+    right_band = [sp for sp in col_spans[len(col_spans) // 2 :] if sp > 12]
+    left_plate = left_band[0]
+    right_plate = right_band[-1]
+    assert abs(left_plate - right_plate) >= 8, f"Ambiguous outer plates: left={left_plate}, right={right_plate}"
+    return "left" if left_plate > right_plate else "right"
+
+
+@pytest.mark.parametrize("variant", ["battery_2p", "battery_4p"])
+def test_pixel_battery_vsrc_up_rotations_and_flips(variant: str) -> None:
+    """Battery vsrc_up: longer thin plate (+) must follow every rot90_cw / hflip / vflip."""
+    img_up, bbox = render_isolated_symbol("vsrc_up", size=240, seed=19, stroke_width=4, variant=variant)
+    assert _longer_plate_side(img_up, bbox, "vertical") == "top"
+
+    img_r90 = cv2.rotate(img_up, cv2.ROTATE_90_CLOCKWISE)
+    assert remap_label("vsrc_up", "rot90_cw") == "vsrc_right"
+    assert _longer_plate_side(img_r90, bbox, "horizontal") == "right"
+
+    img_r180 = cv2.rotate(img_r90, cv2.ROTATE_90_CLOCKWISE)
+    assert remap_label("vsrc_right", "rot90_cw") == "vsrc_down"
+    assert _longer_plate_side(img_r180, bbox, "vertical") == "bottom"
+
+    img_r270 = cv2.rotate(img_r180, cv2.ROTATE_90_CLOCKWISE)
+    assert remap_label("vsrc_down", "rot90_cw") == "vsrc_left"
+    assert _longer_plate_side(img_r270, bbox, "horizontal") == "left"
+
+    img_vflip = cv2.flip(img_up, 0)
+    assert remap_label("vsrc_up", "vflip") == "vsrc_down"
+    assert _longer_plate_side(img_vflip, bbox, "vertical") == "bottom"
+
+    img_hflip_up = cv2.flip(img_up, 1)
+    assert remap_label("vsrc_up", "hflip") == "vsrc_up"
+    assert _longer_plate_side(img_hflip_up, bbox, "vertical") == "top"
+
+    img_hflip_right = cv2.flip(img_r90, 1)
+    assert remap_label("vsrc_right", "hflip") == "vsrc_left"
+    assert _longer_plate_side(img_hflip_right, bbox, "horizontal") == "left"

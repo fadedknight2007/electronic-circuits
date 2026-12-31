@@ -15,13 +15,13 @@ These rules apply equally to **synthetic training data** (`generate_synthetic.py
 |---:|---|---|
 | 0 | `resistor_h` | Horizontal resistor. Tight around zigzag body (no leads). |
 | 1 | `resistor_v` | Vertical resistor. Tight around zigzag body (no leads). |
-| 2–5 | `vsrc_up`, `vsrc_right`, `vsrc_down`, `vsrc_left` | Independent DC voltage source. Direction = **where `+` is located** (e.g. `vsrc_up` has `+` near the top). Tight around circle body (no leads). |
+| 2–5 | `vsrc_up`, `vsrc_right`, `vsrc_down`, `vsrc_left` | Independent DC voltage source (circle `+`/`−` OR 2-plate/4-plate DC battery). Direction = **where `+` is located** (for batteries: the side of the **longer thin plate**). Tight around circle or battery plates (no wire leads). |
 | 6–9 | `isrc_up`, `isrc_right`, `isrc_down`, `isrc_left` | Independent DC current source. Direction = **where the arrow points**. Tight around circle body (no leads). |
 | 10–13 | `dvsrc_up`, `dvsrc_right`, `dvsrc_down`, `dvsrc_left` | Dependent voltage source (diamond with `+`/`−`). Direction = **where `+` is located**. Tight around diamond body (no leads). |
 | 14–17 | `disrc_up`, `disrc_right`, `disrc_down`, `disrc_left` | Dependent current source (diamond with arrow). Direction = **where the arrow points**. Tight around diamond body (no leads). |
 | 18 | `ground` | Earth/ground bars symbol. Tight around the horizontal bars (no vertical stem lead). **Upright only** in v1 — never rotated or flipped (small handheld tilt `±5°` allowed). |
-| 19 | `junction` | Drawn **only where an explicit solder dot is drawn**. Small square centered on the dot. Size must be **≥ 12 px** after top-left letterbox to `640×640`. A wire crossing **without** a dot receives **no** label. |
-| 20 | `text` | One box per distinct text label (e.g., `R1`, `10 kΩ`, `2Ix`, `V1`, `5V`). Do not merge separate labels into one wide box. |
+| 19 | `junction` | Drawn **only where an explicit solder dot is drawn**. Small square centered on the dot. Size must be **≥ 12 px** after top-left letterbox to `640×640`. A wire crossing, corner, or T-joint **without** an explicit filled dot receives **no** label (even with minor ink thickening). |
+| 20 | `text` | One box per distinct text label (e.g., `R1`, `10 kΩ`, `1.5A`, `15.75V`, `= 3A`, `L1`, `C1`). Do not merge separate labels into one wide box. Loose standalone branch `+`/`−` markers or uncircled arrows beside wires are **not** components and receive **no** label. |
 | 21 | `unsupported` | Any out-of-scope circuit symbol (see fine-grained subtypes below). |
 
 ## 3. Future Circuits-2 & Electronics-1 Subtypes (mapped to `unsupported` in v1)
@@ -30,13 +30,13 @@ In `raw_annotations.json` (and real-photo labeling tools), record the exact fine
 
 | Raw `subtype` | Tight Box Rule (exclude wire leads) |
 |---|---|
-| `capacitor_h` | Tight around the two vertical parallel plates (horizontal axis symbol). |
-| `capacitor_v` | Tight around the two horizontal parallel plates (vertical axis symbol). |
-| `inductor_h` | Tight around the horizontal coil loops/arches. |
-| `inductor_v` | Tight around the vertical coil loops/arches. |
+| `capacitor_h` | Tight around the two vertical parallel plates (equal-length non-polarized, or one straight + one curved polarized plate). Distinct from battery `vsrc_*` which has a long thin `+` plate (`>= 1.8×`) vs shorter thicker `−` plate. |
+| `capacitor_v` | Tight around the two horizontal parallel plates (equal-length non-polarized, or one straight + one curved polarized plate). |
+| `inductor_h` | Tight around the horizontal coil arches or hand-drawn cursive looped coils (plus optional parallel core bar(s)). |
+| `inductor_v` | Tight around the vertical coil arches or hand-drawn cursive looped coils (plus optional parallel core bar(s)). |
 | `ac_vsrc` | Tight around the circle containing the sine wave (`~`). |
 | `switch` | Tight around the switch arm and both terminal contact dots/circles. |
-| `opamp` | Tight around the triangular op-amp body including `+`/`−` input markers inside. |
+| `opamp` | Tight around the triangular op-amp body only (including `+`/`−` input markers inside in either polarity order; exclude the 2 input leads, 1 output lead, and optional supply stubs). |
 | `diode` | Tight around the triangle and straight cathode bar. |
 | `zener` | Tight around the triangle and bent Zener cathode bar. |
 | `bjt_npn` | Tight around the transistor circle/core body (base bar, collector/emitter arms inside body; exclude long outer leads). |
