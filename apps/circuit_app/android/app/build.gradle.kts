@@ -62,6 +62,19 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // Flutter's Gradle plugin clears/replaces ndk.abiFilters when
+            // --split-per-abi is off (FlutterPlugin.kt configureAbiWithoutSplits),
+            // leaving prebuilt AAR libs for unused ABIs (~52.8 MiB bloat).
+            excludes += listOf(
+                "lib/armeabi-v7a/**",
+                "lib/x86/**",
+                "lib/x86_64/**",
+            )
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
