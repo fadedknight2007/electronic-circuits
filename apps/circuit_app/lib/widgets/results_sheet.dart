@@ -157,12 +157,17 @@ class _ResultsSheetState extends State<ResultsSheet> {
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(AppRadius.sheet),
         ),
+        boxShadow: tokens.capsuleShadow,
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadius.sheet),
+        ),
         border: Border(
           top: BorderSide(color: tokens.outline, width: 1),
           left: BorderSide(color: tokens.outline, width: 1),
           right: BorderSide(color: tokens.outline, width: 1),
         ),
-        boxShadow: tokens.capsuleShadow,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -241,23 +246,18 @@ class _ResultsSheetState extends State<ResultsSheet> {
                 child: ClipRect(
                   child: OverflowBox(
                     alignment: Alignment.topCenter,
-                    minWidth: 0,
-                    maxWidth: double.infinity,
-                    minHeight: 0,
+                    minHeight: layoutContentHeight,
                     maxHeight: layoutContentHeight,
-                    child: SizedBox(
-                      height: layoutContentHeight,
-                      child: IndexedStack(
-                        index: _tabIndex,
-                        children: [
-                          PrimaryScrollController.none(
-                            child: widget.resultsChild,
-                          ),
-                          PrimaryScrollController.none(
-                            child: widget.explanationChild,
-                          ),
-                        ],
-                      ),
+                    child: IndexedStack(
+                      index: _tabIndex,
+                      children: [
+                        PrimaryScrollController.none(
+                          child: widget.resultsChild,
+                        ),
+                        PrimaryScrollController.none(
+                          child: widget.explanationChild,
+                        ),
+                      ],
                     ),
                   ),
                 ),
