@@ -12,6 +12,7 @@ class WorkspaceDrawer extends StatelessWidget {
     required this.hasCustomEdits,
     required this.showReferenceArrows,
     required this.showNodeBadges,
+    this.showSmartProbe = true,
     required this.themeMode,
     required this.onSelectPreset,
     required this.onOpenLibrary,
@@ -20,6 +21,7 @@ class WorkspaceDrawer extends StatelessWidget {
     required this.onOpenJsonIo,
     required this.onToggleReferenceArrows,
     required this.onToggleNodeBadges,
+    this.onToggleSmartProbe,
     required this.onThemeModeChanged,
     required this.onClearCircuit,
   });
@@ -28,6 +30,7 @@ class WorkspaceDrawer extends StatelessWidget {
   final bool hasCustomEdits;
   final bool showReferenceArrows;
   final bool showNodeBadges;
+  final bool showSmartProbe;
   final ThemeMode themeMode;
   final ValueChanged<int> onSelectPreset;
   final VoidCallback onOpenLibrary;
@@ -36,6 +39,7 @@ class WorkspaceDrawer extends StatelessWidget {
   final VoidCallback onOpenJsonIo;
   final VoidCallback onToggleReferenceArrows;
   final VoidCallback onToggleNodeBadges;
+  final VoidCallback? onToggleSmartProbe;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   final VoidCallback onClearCircuit;
 
@@ -68,15 +72,15 @@ class WorkspaceDrawer extends StatelessWidget {
                 child: Row(
                   children: [
                     Container(
-                      width: 40,
-                      height: 40,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: tokens.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(AppRadius.card),
+                        color: tokens.emphasis,
+                        borderRadius: BorderRadius.circular(AppRadius.iconBox),
                       ),
                       child: Icon(
                         Icons.electrical_services_rounded,
-                        color: tokens.primary,
+                        color: tokens.onEmphasis,
                         size: 22,
                       ),
                     ),
@@ -201,6 +205,24 @@ class WorkspaceDrawer extends StatelessWidget {
                 ),
                 onTap: () => _runAfterClose(context, onToggleNodeBadges),
               ),
+              if (onToggleSmartProbe != null)
+                ListTile(
+                  minVerticalPadding: AppSpacing.sm,
+                  leading: Icon(
+                    Icons.ads_click_rounded,
+                    color: showSmartProbe ? tokens.primary : tokens.inkMuted,
+                  ),
+                  title: Text(
+                    'پیش‌نمایش هوشمند',
+                    style: TextStyle(color: tokens.ink, fontSize: 13.5),
+                  ),
+                  trailing: Switch(
+                    value: showSmartProbe,
+                    onChanged: (_) =>
+                        _runAfterClose(context, onToggleSmartProbe!),
+                  ),
+                  onTap: () => _runAfterClose(context, onToggleSmartProbe!),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg,

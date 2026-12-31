@@ -37,7 +37,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       backgroundColor: tokens.surface,
       foregroundColor: tokens.ink,
       elevation: 0,
-      scrolledUnderElevation: 1,
+      scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
     ),
     cardTheme: CardThemeData(
@@ -51,6 +51,100 @@ ThemeData buildAppTheme(Brightness brightness) {
       color: tokens.outline,
       space: 1,
       thickness: 1,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: tokens.accent,
+        foregroundColor: tokens.onAccent,
+        disabledBackgroundColor: tokens.surfaceAlt,
+        disabledForegroundColor: tokens.inkMuted,
+        minimumSize: const Size(48, 48),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(
+          fontFamily: kPersianFontFamily,
+          fontSize: 19,
+          fontWeight: FontWeight.w700,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: const StadiumBorder(),
+        side: BorderSide(color: tokens.outline),
+        foregroundColor: tokens.ink,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: const StadiumBorder(),
+        foregroundColor: tokens.inkMuted,
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        shape: const WidgetStatePropertyAll(StadiumBorder()),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return tokens.emphasis;
+          }
+          return tokens.surfaceAlt;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return tokens.onEmphasis;
+          }
+          return tokens.inkMuted;
+        }),
+      ),
+    ),
+    tabBarTheme: TabBarThemeData(
+      indicatorSize: TabBarIndicatorSize.tab,
+      dividerColor: Colors.transparent,
+      indicator: BoxDecoration(
+        color: tokens.emphasis,
+        borderRadius: BorderRadius.circular(AppRadius.capsule),
+      ),
+      labelColor: tokens.onEmphasis,
+      unselectedLabelColor: tokens.inkMuted,
+      labelStyle: const TextStyle(
+        fontFamily: kPersianFontFamily,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+      unselectedLabelStyle: const TextStyle(
+        fontFamily: kPersianFontFamily,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: tokens.surfaceAlt,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderSide: BorderSide(color: tokens.emphasis, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderSide: BorderSide(color: tokens.error, width: 1.2),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        borderSide: BorderSide(color: tokens.error, width: 1.5),
+      ),
     ),
   );
 }

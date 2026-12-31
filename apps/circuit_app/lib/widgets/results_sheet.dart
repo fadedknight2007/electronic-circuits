@@ -215,23 +215,37 @@ class _ResultsSheetState extends State<ResultsSheet> {
                     ),
                   ),
                   Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _SheetTabButton(
-                            label: 'نتایج',
-                            selected: _tabIndex == 0,
-                            onTap: () => _selectTab(0),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.capsule,
                           ),
                         ),
-                        Expanded(
-                          child: _SheetTabButton(
-                            label: 'حل تشریحی',
-                            selected: _tabIndex == 1,
-                            onTap: () => _selectTab(1),
-                          ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _SheetTabButton(
+                                label: 'نتایج',
+                                selected: _tabIndex == 0,
+                                onTap: () => _selectTab(0),
+                              ),
+                            ),
+                            Expanded(
+                              child: _SheetTabButton(
+                                label: 'حل تشریحی',
+                                selected: _tabIndex == 1,
+                                onTap: () => _selectTab(1),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -286,27 +300,25 @@ class _SheetTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: selected ? tokens.primary : Colors.transparent,
-              width: 2.5,
+    return Material(
+      color: selected ? tokens.emphasis : Colors.transparent,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 42),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? tokens.onEmphasis : tokens.inkMuted,
             ),
-          ),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-            color: selected ? tokens.primary : tokens.inkMuted,
           ),
         ),
       ),

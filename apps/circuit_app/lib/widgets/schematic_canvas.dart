@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:circuit_core/circuit_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_tokens.dart';
+import '../utils/equation_formatter.dart';
 import '../utils/grid_geometry.dart';
+import '../utils/typography.dart';
+import '../utils/wire_currents.dart';
 import 'schematic_painter.dart';
 
 enum EditorTool {
@@ -50,20 +55,84 @@ extension EditorToolPartType on EditorTool {
   bool get isPartPlacement => partType != null;
 }
 
+enum _HitKind { point, part, wire }
+
+class _HitResult {
+  const _HitResult.point(this.point, this.distance)
+    : kind = _HitKind.point,
+      part = null,
+      wireIndex = null,
+      wireSegA = null,
+      wireSegB = null;
+
+  const _HitResult.part(this.part, this.distance)
+    : kind = _HitKind.part,
+      point = null,
+      wireIndex = null,
+      wireSegA = null,
+      wireSegB = null;
+
+  const _HitResult.wire(
+    this.wireIndex,
+    this.wireSegA,
+    this.wireSegB,
+    this.distance,
+  ) : kind = _HitKind.wire,
+      point = null,
+      part = null;
+
+  final _HitKind kind;
+  final double distance;
+  final GridPoint? point;
+  final SchematicPart? part;
+  final int? wireIndex;
+  final GridPoint? wireSegA;
+  final GridPoint? wireSegB;
+}
+
+class _ProbeState {
+  const _ProbeState({
+    required this.viewportPos,
+    this.nodePoint,
+    this.nodeName,
+    this.nodeVoltage,
+    this.part,
+    this.partVoltage,
+    this.partCurrent,
+    this.partPower,
+    this.isWire = false,
+    this.wireCurrent,
+  });
+
+  final Offset viewportPos;
+  final GridPoint? nodePoint;
+  final String? nodeName;
+  final double? nodeVoltage;
+  final SchematicPart? part;
+  final double? partVoltage;
+  final double? partCurrent;
+  final double? partPower;
+  final bool isWire;
+  final WireSegmentCurrent? wireCurrent;
+}
+
 class SchematicCanvas extends StatefulWidget {
   const SchematicCanvas({
     super.key,
     required this.schematic,
+    this.conversion,
     this.nodeOfPoint,
     this.solution,
     this.selectedPartId,
     this.highlightedPartIds = const {},
     this.highlightedNodes = const {},
+    this.highlightedFromStep = false,
     this.errorIds = const {},
     this.activeTool = EditorTool.select,
     this.editMode = false,
     this.showNodeBadges = true,
     this.showReferenceArrows = true,
+    this.enableProbe = true,
     this.fitKey,
     this.obscuredInsets = EdgeInsets.zero,
     this.onPartSelected,
@@ -76,16 +145,19 @@ class SchematicCanvas extends StatefulWidget {
   });
 
   final Schematic schematic;
+  final ConversionResult? conversion;
   final Map<GridPoint, String>? nodeOfPoint;
   final Solution? solution;
   final String? selectedPartId;
   final Set<String> highlightedPartIds;
   final Set<String> highlightedNodes;
+  final bool highlightedFromStep;
   final Set<String> errorIds;
   final EditorTool activeTool;
   final bool editMode;
   final bool showNodeBadges;
   final bool showReferenceArrows;
+  final bool enableProbe;
 
   /// When this value changes (e.g. preset switch or JSON import), the viewport
   /// automatically re-fits the schematic to the available space.
@@ -115,6 +187,11 @@ class SchematicCanvas extends StatefulWidget {
 
 class _SchematicCanvasState extends State<SchematicCanvas> {
   static const EdgeInsets _fitPadding = EdgeInsets.fromLTRB(16, 20, 16, 16);
+  static const double _maxFitScale = 1.6;
+  static const double _touchPointPartRadiusPx = 24.0;
+  static const double _touchWireRadiusPx = 20.0;
+  static const double _mousePointPartRadiusPx = 12.0;
+  static const double _mouseWireRadiusPx = 8.0;
 
   final TransformationController _transformController =
       TransformationController();
@@ -128,6 +205,19 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   Size? _pendingViewportSize;
   Rect? _pendingContentBounds;
   Rect? _latestContentBounds;
+  bool _applyingProgrammaticTransform = false;
+
+  PointerDeviceKind _lastPointerKind = PointerDeviceKind.mouse;
+  _ProbeState? _probe;
+  Timer? _probeHideTimer;
+  WireCurrents? _cachedWireCurrents;
+
+  @override
+  void initState() {
+    super.initState();
+    _transformController.addListener(_handleTransformChanged);
+    _recomputeWireCurrents();
+  }
 
   @override
   void didUpdateWidget(covariant SchematicCanvas oldWidget) {
@@ -135,6 +225,14 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     if (oldWidget.activeTool != widget.activeTool ||
         oldWidget.editMode != widget.editMode) {
       _draftStart = null;
+      _clearProbe();
+    }
+    if (oldWidget.schematic != widget.schematic ||
+        oldWidget.conversion != widget.conversion ||
+        oldWidget.solution != widget.solution ||
+        oldWidget.enableProbe != widget.enableProbe) {
+      _clearProbe();
+      _recomputeWireCurrents();
     }
     if (oldWidget.fitKey != widget.fitKey) {
       _needsFit = true;
@@ -143,9 +241,51 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
 
   @override
   void dispose() {
+    _probeHideTimer?.cancel();
+    _transformController.removeListener(_handleTransformChanged);
     _transformController.dispose();
     super.dispose();
   }
+
+  void _recomputeWireCurrents() {
+    final conv = widget.conversion;
+    final sol = widget.solution;
+    if (conv == null || sol == null) {
+      _cachedWireCurrents = null;
+      return;
+    }
+    _cachedWireCurrents = WireCurrents.compute(
+      schematic: widget.schematic,
+      conversion: conv,
+      solution: sol,
+    );
+  }
+
+  void _handleTransformChanged() {
+    if (_applyingProgrammaticTransform) return;
+    if (_probe != null) {
+      _clearProbe();
+    }
+  }
+
+  void _clearProbe({bool rebuild = true}) {
+    _probeHideTimer?.cancel();
+    _probeHideTimer = null;
+    if (_probe == null) return;
+    if (rebuild && mounted) {
+      setState(() => _probe = null);
+    } else {
+      _probe = null;
+    }
+  }
+
+  double get _currentScale {
+    final s = _transformController.value.getMaxScaleOnAxis();
+    return s > 1e-6 ? s : 1.0;
+  }
+
+  bool _isMouseLike(PointerDeviceKind kind) =>
+      kind == PointerDeviceKind.mouse || kind == PointerDeviceKind.trackpad;
 
   EdgeInsets get _effectiveFitPadding => _fitPadding + widget.obscuredInsets;
 
@@ -155,7 +295,10 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     final availH = math.max(1.0, viewportSize.height - padding.vertical);
     final contentW = math.max(1.0, contentBounds.width);
     final contentH = math.max(1.0, contentBounds.height);
-    return math.min(1.0, math.min(availW / contentW, availH / contentH));
+    return math.min(
+      _maxFitScale,
+      math.min(availW / contentW, availH / contentH),
+    );
   }
 
   Matrix4 _computeFitTransform(Size viewportSize, Rect contentBounds) {
@@ -183,6 +326,15 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       ..setEntry(1, 3, ty);
   }
 
+  void _setTransformProgrammatic(Matrix4 matrix) {
+    _applyingProgrammaticTransform = true;
+    try {
+      _transformController.value = matrix;
+    } finally {
+      _applyingProgrammaticTransform = false;
+    }
+  }
+
   void _scheduleAutoFit(Size viewportSize, Rect contentBounds) {
     _pendingViewportSize = viewportSize;
     _pendingContentBounds = contentBounds;
@@ -194,88 +346,288 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       final size = _pendingViewportSize;
       final bounds = _pendingContentBounds;
       if (size == null || bounds == null) return;
-      _transformController.value = _computeFitTransform(size, bounds);
+      _setTransformProgrammatic(_computeFitTransform(size, bounds));
     });
   }
 
   void _resetZoom() {
+    _clearProbe();
     final size = _lastViewportSize;
     final bounds = _latestContentBounds;
     if (size == null || bounds == null) {
-      _transformController.value = Matrix4.identity();
+      _setTransformProgrammatic(Matrix4.identity());
       return;
     }
-    _transformController.value = _computeFitTransform(size, bounds);
+    _setTransformProgrammatic(_computeFitTransform(size, bounds));
   }
 
-  SchematicPart? _hitTestPart(Offset position, GridGeometry geometry) {
-    const threshold = 24.0;
-    SchematicPart? best;
-    var bestDist = double.infinity;
+  /// Zoom-independent hit test with priority: connection point > part > wire,
+  /// breaking ties by nearest distance in canvas space.
+  _HitResult? _hitTest(
+    Offset canvasPos,
+    GridGeometry geometry, {
+    required PointerDeviceKind kind,
+    bool includePoints = true,
+  }) {
+    final scale = _currentScale;
+    final isMouse = _isMouseLike(kind);
+    final pointPartRadius =
+        (isMouse ? _mousePointPartRadiusPx : _touchPointPartRadiusPx) / scale;
+    final wireRadius =
+        (isMouse ? _mouseWireRadiusPx : _touchWireRadiusPx) / scale;
 
+    // 1. Connection points (part pins & wire vertices).
+    if (includePoints) {
+      GridPoint? bestPoint;
+      var bestPtDist = double.infinity;
+      void checkPoint(GridPoint pt) {
+        final d = (canvasPos - geometry.toOffset(pt)).distance;
+        if (d <= pointPartRadius && d < bestPtDist) {
+          bestPtDist = d;
+          bestPoint = pt;
+        }
+      }
+
+      for (final part in widget.schematic.parts) {
+        for (final pin in part.pins) {
+          checkPoint(pin);
+        }
+      }
+      for (final wire in widget.schematic.wires) {
+        for (final pt in wire) {
+          checkPoint(pt);
+        }
+      }
+      if (bestPoint != null) {
+        return _HitResult.point(bestPoint, bestPtDist);
+      }
+    }
+
+    // 2. Parts.
+    SchematicPart? bestPart;
+    var bestPartDist = double.infinity;
     for (final part in widget.schematic.parts) {
       final double d;
       if (part.type == PartType.gnd) {
         final p = geometry.toOffset(part.pins[0]) + const Offset(0, 10);
-        d = (position - p).distance;
+        d = (canvasPos - p).distance;
       } else {
         final a = geometry.toOffset(part.pins[0]);
         final b = geometry.toOffset(part.pins[1]);
-        d = distanceToSegment(position, a, b);
+        d = distanceToSegment(canvasPos, a, b);
       }
-      if (d <= threshold && d < bestDist) {
-        best = part;
-        bestDist = d;
+      if (d <= pointPartRadius && d < bestPartDist) {
+        bestPartDist = d;
+        bestPart = part;
       }
     }
-    return best;
-  }
+    if (bestPart != null) {
+      return _HitResult.part(bestPart, bestPartDist);
+    }
 
-  int? _hitTestWire(Offset position, GridGeometry geometry) {
-    const threshold = 12.0;
+    // 3. Wire segments.
+    int? bestWireIdx;
+    GridPoint? bestSegA;
+    GridPoint? bestSegB;
+    var bestWireDist = double.infinity;
     for (var i = 0; i < widget.schematic.wires.length; i++) {
       final wire = widget.schematic.wires[i];
       for (var j = 0; j < wire.length - 1; j++) {
         final a = geometry.toOffset(wire[j]);
         final b = geometry.toOffset(wire[j + 1]);
-        if (distanceToSegment(position, a, b) <= threshold) {
-          return i;
+        final d = distanceToSegment(canvasPos, a, b);
+        if (d <= wireRadius && d < bestWireDist) {
+          bestWireDist = d;
+          bestWireIdx = i;
+          bestSegA = wire[j];
+          bestSegB = wire[j + 1];
         }
       }
     }
+    if (bestWireIdx != null && bestSegA != null && bestSegB != null) {
+      return _HitResult.wire(bestWireIdx, bestSegA, bestSegB, bestWireDist);
+    }
+
     return null;
   }
 
-  void _handleTap(TapUpDetails details, GridGeometry geometry) {
-    final pos = details.localPosition;
-    final snapped = geometry.snapToGrid(pos);
+  bool get _canProbe =>
+      widget.enableProbe &&
+      widget.activeTool == EditorTool.select &&
+      widget.solution != null;
 
-    if (!widget.editMode || widget.activeTool == EditorTool.select) {
-      final hitPart = _hitTestPart(pos, geometry);
-      if (hitPart != null) {
-        widget.onPartSelected?.call(hitPart.id);
-        return;
-      }
-      final wireIdx = _hitTestWire(pos, geometry);
-      if (wireIdx != null) {
-        if (widget.nodeOfPoint != null) {
-          final pt = widget.schematic.wires[wireIdx].first;
-          final node = widget.nodeOfPoint![pt];
-          if (node != null) {
-            widget.onNodeSelected?.call(node);
+  void _updateProbeAt(
+    Offset canvasPos,
+    GridGeometry geometry, {
+    required PointerDeviceKind kind,
+  }) {
+    if (!_canProbe) {
+      _clearProbe();
+      return;
+    }
+
+    final hit = _hitTest(canvasPos, geometry, kind: kind, includePoints: true);
+    if (hit == null) {
+      _clearProbe();
+      return;
+    }
+
+    final viewportPos = MatrixUtils.transformPoint(
+      _transformController.value,
+      canvasPos,
+    );
+    final nodeMap = widget.nodeOfPoint;
+    final sol = widget.solution!;
+
+    _ProbeState? next;
+    switch (hit.kind) {
+      case _HitKind.point:
+        // Show node card only when permanent node voltage labels are off.
+        if (widget.showNodeBadges) {
+          _clearProbe();
+          return;
+        }
+        final pt = hit.point!;
+        final node = nodeMap?[pt];
+        final voltage = node != null ? sol.nodeVoltages[node] : null;
+        if (node == null || voltage == null) {
+          _clearProbe();
+          return;
+        }
+        next = _ProbeState(
+          viewportPos: viewportPos,
+          nodePoint: pt,
+          nodeName: node,
+          nodeVoltage: voltage,
+        );
+
+      case _HitKind.part:
+        final part = hit.part!;
+        if (part.type == PartType.gnd) {
+          if (widget.showNodeBadges) {
+            _clearProbe();
+            return;
+          }
+          final pt = part.pins[0];
+          final node = nodeMap?[pt];
+          final voltage = node != null ? sol.nodeVoltages[node] : null;
+          if (node == null || voltage == null) {
+            _clearProbe();
+            return;
+          }
+          next = _ProbeState(
+            viewportPos: viewportPos,
+            nodePoint: pt,
+            nodeName: node,
+            nodeVoltage: voltage,
+          );
+          break;
+        }
+
+        final current = sol.elementCurrents[part.id];
+        final power = sol.elementPowers[part.id];
+        double? partVoltage;
+        if (nodeMap != null) {
+          final na = nodeMap[part.pins[0]];
+          final nb = nodeMap[part.pins[1]];
+          final va = na != null ? sol.nodeVoltages[na] : null;
+          final vb = nb != null ? sol.nodeVoltages[nb] : null;
+          if (va != null && vb != null) {
+            partVoltage = va - vb;
           }
         }
-        widget.onWireSelected?.call(wireIdx);
+        if (current == null && power == null && partVoltage == null) {
+          _clearProbe();
+          return;
+        }
+        next = _ProbeState(
+          viewportPos: viewportPos,
+          part: part,
+          partVoltage: partVoltage,
+          partCurrent: current,
+          partPower: power,
+        );
+
+      case _HitKind.wire:
+        final segA = hit.wireSegA!;
+        final segB = hit.wireSegB!;
+        final gx =
+            geometry.minX +
+            (canvasPos.dx - geometry.origin.dx) / geometry.cellSize;
+        final gy =
+            geometry.minY +
+            (canvasPos.dy - geometry.origin.dy) / geometry.cellSize;
+        final wireCurrent = _cachedWireCurrents?.currentAtPointOnSegment(
+          segA,
+          segB,
+          gx,
+          gy,
+        );
+        next = _ProbeState(
+          viewportPos: viewportPos,
+          isWire: true,
+          wireCurrent: wireCurrent,
+        );
+    }
+
+    _probeHideTimer?.cancel();
+    setState(() => _probe = next);
+  }
+
+  void _handleTap(TapUpDetails details, GridGeometry geometry) {
+    _clearProbe();
+    final pos = details.localPosition;
+    final snapped = geometry.snapToGrid(pos);
+    final kind = details.kind;
+
+    if (!widget.editMode || widget.activeTool == EditorTool.select) {
+      // Allow tapping parts & wires cleanly (exclude points only when a part
+      // or wire is strictly needed; select mode respects priority when a node
+      // is known).
+      final hit = _hitTest(pos, geometry, kind: kind, includePoints: true);
+      if (hit == null) {
+        widget.onPartSelected?.call(null);
         return;
       }
-      widget.onPartSelected?.call(null);
+      switch (hit.kind) {
+        case _HitKind.point:
+          final node = widget.nodeOfPoint?[hit.point!];
+          if (node != null) {
+            widget.onNodeSelected?.call(node);
+            return;
+          }
+          final fallback = _hitTest(
+            pos,
+            geometry,
+            kind: kind,
+            includePoints: false,
+          );
+          if (fallback?.part != null) {
+            widget.onPartSelected?.call(fallback!.part!.id);
+          } else if (fallback?.wireIndex != null) {
+            widget.onWireSelected?.call(fallback!.wireIndex!);
+          } else {
+            widget.onPartSelected?.call(null);
+          }
+        case _HitKind.part:
+          widget.onPartSelected?.call(hit.part!.id);
+        case _HitKind.wire:
+          final wireIdx = hit.wireIndex!;
+          if (widget.nodeOfPoint != null) {
+            final pt = widget.schematic.wires[wireIdx].first;
+            final node = widget.nodeOfPoint![pt];
+            if (node != null) {
+              widget.onNodeSelected?.call(node);
+            }
+          }
+          widget.onWireSelected?.call(wireIdx);
+      }
       return;
     }
 
     if (widget.activeTool == EditorTool.delete) {
-      final hitPart = _hitTestPart(pos, geometry);
-      final wireIdx = hitPart == null ? _hitTestWire(pos, geometry) : null;
-      widget.onDeleteAt?.call(pos, snapped, hitPart, wireIdx);
+      final hit = _hitTest(pos, geometry, kind: kind, includePoints: false);
+      widget.onDeleteAt?.call(pos, snapped, hit?.part, hit?.wireIndex);
       return;
     }
 
@@ -311,6 +663,220 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     }
   }
 
+  Widget _buildProbeOverlay(Size viewportSize) {
+    final probe = _probe;
+    if (probe == null || !_canProbe) return const SizedBox.shrink();
+
+    final tokens = AppTokens.of(context);
+    final groundName = widget.conversion?.netlist.ground ?? '0';
+
+    Widget content;
+    if (probe.nodeName != null && probe.nodeVoltage != null) {
+      final isGround = probe.nodeName == groundName;
+      content = Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              isGround ? 'GND (${probe.nodeName})' : 'N${probe.nodeName}',
+              style: engineeringTextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: tokens.primary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              formatVoltage(probe.nodeVoltage!),
+              style: engineeringTextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.emphasis,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (probe.part != null) {
+      final part = probe.part!;
+      final (boxBg, boxFg) = tokens.partIconBoxColors(part.type);
+      final power = probe.partPower != null
+          ? cleanZero(probe.partPower!)
+          : null;
+      String? statusLabel;
+      Color statusColor = tokens.inkMuted;
+      if (power != null) {
+        if (power.abs() < 1e-12) {
+          statusLabel = 'خنثی';
+          statusColor = tokens.inkMuted;
+        } else if (power > 0) {
+          statusLabel = 'مصرف‌کننده';
+          statusColor = tokens.warning;
+        } else {
+          statusLabel = 'تولیدکننده';
+          statusColor = tokens.success;
+        }
+      }
+
+      content = Directionality(
+        textDirection: TextDirection.rtl,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: boxBg,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    part.type.jsonName.substring(0, 1),
+                    style: engineeringTextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: boxFg,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    part.id,
+                    style: engineeringTextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.emphasis,
+                    ),
+                  ),
+                ),
+                if (statusLabel != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    statusLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (probe.partVoltage != null)
+              _ProbeMetricRow(
+                label: 'ولتاژ',
+                value: formatVoltage(probe.partVoltage!),
+              ),
+            if (probe.partCurrent != null)
+              _ProbeMetricRow(
+                label: 'جریان',
+                value: formatCurrent(probe.partCurrent!),
+              ),
+            if (power != null)
+              _ProbeMetricRow(label: 'توان', value: formatPower(power)),
+          ],
+        ),
+      );
+    } else if (probe.isWire) {
+      final wc = probe.wireCurrent;
+      content = wc != null
+          ? Directionality(
+              textDirection: TextDirection.rtl,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.trending_flat_rounded,
+                    size: 16,
+                    color: tokens.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'جریان سیم',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      formatCurrent(wc.current),
+                      style: engineeringTextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.emphasis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Text(
+              'جریان این قطعه سیم یکتا نیست',
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.warning,
+              ),
+            );
+    } else {
+      return const SizedBox.shrink();
+    }
+
+    // Clamp inside the area not covered by obscuredInsets.
+    const cardEstW = 196.0;
+    const cardEstH = 92.0;
+    const margin = 8.0;
+    final minX = widget.obscuredInsets.left + margin;
+    final maxX = math.max(
+      minX,
+      viewportSize.width - widget.obscuredInsets.right - cardEstW - margin,
+    );
+    final minY = widget.obscuredInsets.top + margin;
+    final maxY = math.max(
+      minY,
+      viewportSize.height - widget.obscuredInsets.bottom - cardEstH - margin,
+    );
+    final left = (probe.viewportPos.dx + 14).clamp(minX, maxX).toDouble();
+    final top = (probe.viewportPos.dy - cardEstH - 10)
+        .clamp(minY, maxY)
+        .toDouble();
+
+    return Positioned(
+      left: left,
+      top: top,
+      child: IgnorePointer(
+        child: Container(
+          key: const Key('smart_probe_card'),
+          constraints: const BoxConstraints(maxWidth: 230),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            border: Border.all(color: tokens.outline, width: 1),
+            boxShadow: tokens.capsuleShadow,
+          ),
+          child: content,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -341,6 +907,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     );
     _latestContentBounds = contentBounds;
 
+    final activeProbe = _probe;
     final painter = SchematicPainter(
       schematic: widget.schematic,
       geometry: geometry,
@@ -350,6 +917,8 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       selectedPartId: widget.selectedPartId,
       highlightedPartIds: widget.highlightedPartIds,
       highlightedNodes: widget.highlightedNodes,
+      highlightedFromStep: widget.highlightedFromStep,
+      stepHighlightColor: tokens.stepHighlight,
       errorIds: widget.errorIds,
       hoverPoint: _hoverPoint,
       draftWirePoints: draftWirePoints,
@@ -360,115 +929,214 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       wireColor: tokens.wire,
       incompleteColor: tokens.warning,
       incompleteFill: tokens.warningContainer,
+      nodeBadgeBackgroundColor: tokens.surfaceAlt,
+      nodeBadgeForegroundColor: tokens.emphasis,
+      draftColor: tokens.accent,
+      gridLineColor: tokens.outline,
+      gridDotColor: tokens.outlineStrong,
+      partValueColor: tokens.inkMuted,
+      probeWireFrom: activeProbe?.wireCurrent?.from,
+      probeWireTo: activeProbe?.wireCurrent?.to,
+      probeWireColor: tokens.accent,
+      probeNodePoint: activeProbe?.nodePoint,
     );
 
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: ColoredBox(
-              color: colorScheme.surface,
-              child: ClipRect(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final viewportSize = Size(
-                      constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
-                      constraints.maxHeight.isFinite
-                          ? constraints.maxHeight
-                          : 0,
-                    );
-                    final hasViewport =
-                        viewportSize.width > 0 && viewportSize.height > 0;
-                    final fitScale = hasViewport
-                        ? _computeFitScale(viewportSize, contentBounds)
-                        : 1.0;
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewportSize = Size(
+            constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
+            constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
+          );
+          final hasViewport = viewportSize.width > 0 && viewportSize.height > 0;
+          final fitScale = hasViewport
+              ? _computeFitScale(viewportSize, contentBounds)
+              : 1.0;
 
-                    if (hasViewport &&
-                        (_needsFit ||
-                            _lastViewportSize != viewportSize ||
-                            _lastFitKey != widget.fitKey)) {
-                      _needsFit = false;
-                      _lastViewportSize = viewportSize;
-                      _lastFitKey = widget.fitKey;
-                      _scheduleAutoFit(viewportSize, contentBounds);
-                    }
+          if (hasViewport &&
+              (_needsFit ||
+                  _lastViewportSize != viewportSize ||
+                  _lastFitKey != widget.fitKey)) {
+            _needsFit = false;
+            _lastViewportSize = viewportSize;
+            _lastFitKey = widget.fitKey;
+            _scheduleAutoFit(viewportSize, contentBounds);
+          }
 
-                    return InteractiveViewer(
-                      transformationController: _transformController,
-                      constrained: false,
-                      boundaryMargin: const EdgeInsets.all(240),
-                      minScale: math.min(0.25, fitScale),
-                      maxScale: 3.0,
-                      child: MouseRegion(
-                        cursor:
-                            widget.editMode &&
-                                widget.activeTool != EditorTool.select
-                            ? SystemMouseCursors.precise
-                            : SystemMouseCursors.grab,
-                        onHover: widget.editMode
-                            ? (event) {
-                                final snapped = geometry.snapToGrid(
-                                  event.localPosition,
-                                );
-                                if (snapped != _hoverPoint) {
-                                  setState(() => _hoverPoint = snapped);
-                                }
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: ColoredBox(
+                  color: tokens.surface,
+                  child: ClipRect(
+                    child: Listener(
+                      onPointerDown: (event) => _lastPointerKind = event.kind,
+                      child: InteractiveViewer(
+                        transformationController: _transformController,
+                        constrained: false,
+                        boundaryMargin: const EdgeInsets.all(240),
+                        minScale: math.min(0.25, fitScale),
+                        maxScale: 3.5,
+                        child: MouseRegion(
+                          cursor:
+                              widget.editMode &&
+                                  widget.activeTool != EditorTool.select
+                              ? SystemMouseCursors.precise
+                              : SystemMouseCursors.grab,
+                          onHover: (event) {
+                            _lastPointerKind = event.kind;
+                            if (widget.editMode) {
+                              final snapped = geometry.snapToGrid(
+                                event.localPosition,
+                              );
+                              if (snapped != _hoverPoint) {
+                                setState(() => _hoverPoint = snapped);
                               }
-                            : null,
-                        onExit: widget.editMode
-                            ? (_) => setState(() => _hoverPoint = null)
-                            : null,
-                        child: GestureDetector(
-                          onTapUp: (details) => _handleTap(details, geometry),
-                          child: CustomPaint(
-                            size: canvasSize,
-                            painter: painter,
+                            } else if (_canProbe) {
+                              _updateProbeAt(
+                                event.localPosition,
+                                geometry,
+                                kind: event.kind,
+                              );
+                            }
+                          },
+                          onExit: (_) {
+                            if (widget.editMode) {
+                              setState(() => _hoverPoint = null);
+                            }
+                            if (_isMouseLike(_lastPointerKind)) {
+                              _clearProbe();
+                            }
+                          },
+                          child: GestureDetector(
+                            onTapUp: (details) => _handleTap(details, geometry),
+                            onLongPressStart: _canProbe
+                                ? (details) => _updateProbeAt(
+                                    details.localPosition,
+                                    geometry,
+                                    kind: PointerDeviceKind.touch,
+                                  )
+                                : null,
+                            onLongPressMoveUpdate: _canProbe
+                                ? (details) => _updateProbeAt(
+                                    details.localPosition,
+                                    geometry,
+                                    kind: PointerDeviceKind.touch,
+                                  )
+                                : null,
+                            onLongPressEnd: _canProbe
+                                ? (_) {
+                                    _probeHideTimer?.cancel();
+                                    _probeHideTimer = Timer(
+                                      const Duration(seconds: 2),
+                                      () {
+                                        if (mounted) {
+                                          setState(() => _probe = null);
+                                        }
+                                      },
+                                    );
+                                  }
+                                : null,
+                            child: CustomPaint(
+                              size: canvasSize,
+                              painter: painter,
+                            ),
                           ),
                         ),
                       ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 8,
-            right: 8,
-            child: Material(
-              color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(10),
-              elevation: 1,
-              child: IconButton(
-                tooltip: 'بازنشانی بزرگ‌نمایی',
-                icon: const Icon(Icons.fit_screen_rounded, size: 20),
-                onPressed: _resetZoom,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                ),
-              ),
-            ),
-          ),
-          if (widget.editMode && _draftStart != null)
-            Positioned(
-              bottom: 12 + widget.obscuredInsets.bottom,
-              left: 12,
-              child: Directionality(
-                textDirection: TextDirection.rtl,
-                child: Chip(
-                  avatar: const Icon(Icons.touch_app, size: 16),
-                  label: Text(
-                    widget.activeTool == EditorTool.wire
-                        ? 'نقطه دوم سیم را انتخاب کنید (${_draftStart!.x}, ${_draftStart!.y})'
-                        : 'پین دوم المان را انتخاب کنید (${_draftStart!.x}, ${_draftStart!.y})',
-                    style: const TextStyle(fontSize: 12),
+                    ),
                   ),
-                  onDeleted: () => setState(() => _draftStart = null),
                 ),
               ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Material(
+                  color: tokens.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                  ),
+                  elevation: 0,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                      boxShadow: tokens.capsuleShadow,
+                    ),
+                    child: IconButton(
+                      tooltip: 'بازنشانی بزرگ‌نمایی',
+                      icon: Icon(
+                        Icons.fit_screen_rounded,
+                        size: 21,
+                        color: tokens.emphasis,
+                      ),
+                      onPressed: _resetZoom,
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        fixedSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.editMode && _draftStart != null)
+                Positioned(
+                  bottom: 12 + widget.obscuredInsets.bottom,
+                  left: 12,
+                  child: Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: Chip(
+                      avatar: const Icon(Icons.touch_app, size: 16),
+                      label: Text(
+                        widget.activeTool == EditorTool.wire
+                            ? 'نقطه دوم سیم را انتخاب کنید (${_draftStart!.x}, ${_draftStart!.y})'
+                            : 'پین دوم المان را انتخاب کنید (${_draftStart!.x}, ${_draftStart!.y})',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onDeleted: () => setState(() => _draftStart = null),
+                    ),
+                  ),
+                ),
+              if (hasViewport) _buildProbeOverlay(viewportSize),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ProbeMetricRow extends StatelessWidget {
+  const _ProbeMetricRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 1.5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$label: ',
+            style: TextStyle(fontSize: 11, color: tokens.inkMuted),
+          ),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              value,
+              style: engineeringTextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.emphasis,
+              ),
             ),
+          ),
         ],
       ),
     );

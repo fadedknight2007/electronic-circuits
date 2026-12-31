@@ -37,6 +37,7 @@ class ResultsPanel extends StatelessWidget {
     final hasQueries =
         analysis.queryAnswers.isNotEmpty || analysis.queryErrorTitle != null;
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final netlist = analysis.netlist;
     final solution = analysis.solution;
     final nodes = solution != null
@@ -118,7 +119,14 @@ class ResultsPanel extends StatelessWidget {
                     style: const TextStyle(fontSize: 12),
                   ),
                   style: FilledButton.styleFrom(
+                    backgroundColor: tokens.surfaceAlt,
+                    foregroundColor: tokens.ink,
                     visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(
+                      fontFamily: kPersianFontFamily,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 6,
@@ -870,6 +878,15 @@ class _WhatIfEntryCard extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5),
                 ),
                 style: FilledButton.styleFrom(
+                  backgroundColor: colorScheme.secondaryContainer,
+                  foregroundColor: colorScheme.onSecondaryContainer,
+                  disabledBackgroundColor: colorScheme.surfaceContainerHighest,
+                  disabledForegroundColor: colorScheme.onSurfaceVariant,
+                  textStyle: const TextStyle(
+                    fontFamily: kPersianFontFamily,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,

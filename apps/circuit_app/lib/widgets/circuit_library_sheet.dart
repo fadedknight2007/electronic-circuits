@@ -921,9 +921,15 @@ class _LibraryEntryCard extends StatelessWidget {
                   icon: const Icon(Icons.folder_open_rounded, size: 17),
                   label: const Text('باز کردن'),
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    visualDensity: VisualDensity.compact,
+                    backgroundColor: colorScheme.secondaryContainer,
+                    foregroundColor: colorScheme.onSecondaryContainer,
+                    minimumSize: const Size(48, 48),
+                    textStyle: const TextStyle(
+                      fontFamily: kPersianFontFamily,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
                 ),
                 IconButton(

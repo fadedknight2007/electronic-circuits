@@ -50,7 +50,6 @@ class SelectionCapsule extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: tokens.outline, width: 1),
         boxShadow: tokens.capsuleShadow,
       ),
       child: _part != null
@@ -100,9 +99,17 @@ class SelectionCapsule extends StatelessWidget {
             icon: const Icon(Icons.edit_outlined, size: 18),
             label: const Text('ویرایش'),
             style: FilledButton.styleFrom(
+              backgroundColor: tokens.accent,
+              foregroundColor: tokens.onAccent,
               minimumSize: const Size(48, 48),
+              shape: const StadiumBorder(),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              textStyle: const TextStyle(
+                fontFamily: kPersianFontFamily,
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           )
         : null;

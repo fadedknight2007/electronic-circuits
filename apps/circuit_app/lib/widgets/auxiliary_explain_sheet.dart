@@ -6,11 +6,7 @@ import '../utils/typography.dart';
 import 'error_banner.dart';
 import 'explanation_panel.dart';
 
-enum AuxiliaryCircuitKind {
-  openCircuit,
-  shortCircuit,
-  testSource,
-}
+enum AuxiliaryCircuitKind { openCircuit, shortCircuit, testSource }
 
 /// Opens a modal bottom sheet displaying the step-by-step `explain()` output
 /// for one of the Thevenin/Norton auxiliary circuits (`openCircuit`,
@@ -28,11 +24,8 @@ Future<void> showAuxiliaryExplainSheet(
     useSafeArea: true,
     showDragHandle: true,
     constraints: const BoxConstraints(maxWidth: 620),
-    builder: (context) => _AuxiliaryExplainSheet(
-      kind: kind,
-      result: result,
-      port: port,
-    ),
+    builder: (context) =>
+        _AuxiliaryExplainSheet(kind: kind, result: result, port: port),
   );
 }
 
@@ -61,27 +54,27 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
       case AuxiliaryCircuitKind.openCircuit:
         netlist = result.openCircuit;
         title = 'مراحل مدار باز (محاسبه Vth)';
-        subtitle =
-            'پورت خروجی باز گذاشته می‌شود و اختلاف ولتاژ دو سر آن به‌عنوان Vth محاسبه می‌گردد.';
+        subtitle = 'پورت خروجی باز گذاشته می‌شود و اختلاف ولتاژ دو سر آن به‌عنوان Vth محاسبه می‌گردد.';
         metricLabel = 'Vth';
-        metricValue =
-            result.vth == null ? 'تعریف‌نشده' : formatVoltage(result.vth!);
+        metricValue = result.vth == null
+            ? 'تعریف‌نشده'
+            : formatVoltage(result.vth!);
       case AuxiliaryCircuitKind.shortCircuit:
         netlist = result.shortCircuit;
         title = 'مراحل اتصال کوتاه (محاسبه Isc)';
-        subtitle =
-            'یک منبع ولتاژ صفر ولتی (__isc) به پورت متصل می‌شود و جریان آن به‌عنوان Isc محاسبه می‌گردد.';
+        subtitle = 'یک منبع ولتاژ صفر ولتی (__isc) به پورت متصل می‌شود و جریان آن به‌عنوان Isc محاسبه می‌گردد.';
         metricLabel = 'Isc';
-        metricValue =
-            result.isc == null ? 'تعریف‌نشده' : formatCurrent(result.isc!);
+        metricValue = result.isc == null
+            ? 'تعریف‌نشده'
+            : formatCurrent(result.isc!);
       case AuxiliaryCircuitKind.testSource:
         netlist = result.testSource;
         title = 'مراحل منبع تست (محاسبه Rth)';
-        subtitle =
-            'همه منابع مستقل صفر می‌شوند و یک منبع جریان ۱ آمپری (__test) به پورت اعمال می‌شود؛ ولتاژ پورت برابر Rth است.';
+        subtitle = 'همه منابع مستقل صفر می‌شوند و یک منبع جریان ۱ آمپری (__test) به پورت اعمال می‌شود؛ ولتاژ پورت برابر Rth است.';
         metricLabel = 'Rth';
-        metricValue =
-            result.rth == null ? 'تعریف‌نشده' : formatResistance(result.rth!);
+        metricValue = result.rth == null
+            ? 'تعریف‌نشده'
+            : formatResistance(result.rth!);
     }
 
     Explanation? explanation;
@@ -217,14 +210,21 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                   children: [
                     ErrorBanner(
                       title: 'این مدار کمکی قابل حل نیست',
-                      message:
-                          '${errorInfo!.title}: ${errorInfo.message}',
+                      message: '${errorInfo!.title}: ${errorInfo.message}',
                       involvedIds: errorInfo.involvedIds,
                     ),
                     const SizedBox(height: 12),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colorScheme.secondaryContainer,
+                          foregroundColor: colorScheme.onSecondaryContainer,
+                          textStyle: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         onPressed: () => Navigator.of(context).pop(),
                         child: const Text('بستن'),
                       ),

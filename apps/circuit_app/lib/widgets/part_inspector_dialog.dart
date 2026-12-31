@@ -1,7 +1,10 @@
 import 'package:circuit_core/circuit_core.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
+import '../utils/numeric_input.dart';
 import '../utils/typography.dart';
 
 sealed class PartInspectorAction {
@@ -23,33 +26,6 @@ final class SwapPinsAction extends PartInspectorAction {
   final String partId;
 }
 
-Future<PartInspectorAction?> showPartInspectorDialog(
-  BuildContext context, {
-  required Schematic schematic,
-  required SchematicPart part,
-}) {
-  return showDialog<PartInspectorAction>(
-    context: context,
-    builder: (context) => _PartInspectorDialog(
-      schematic: schematic,
-      part: part,
-    ),
-  );
-}
-
-class _PartInspectorDialog extends StatefulWidget {
-  const _PartInspectorDialog({
-    required this.schematic,
-    required this.part,
-  });
-
-  final Schematic schematic;
-  final SchematicPart part;
-
-  @override
-  State<_PartInspectorDialog> createState() => _PartInspectorDialogState();
-}
-
 /// Returns the dependent source [PartType] preserving [current]'s output kind
 /// (voltage vs. current) while matching the selected control [kind].
 PartType partTypeForControlKind(PartType current, ControlKind kind) {
@@ -61,9 +37,94 @@ PartType partTypeForControlKind(PartType current, ControlKind kind) {
   };
 }
 
-class _PartInspectorDialogState extends State<_PartInspectorDialog> {
+/// Opens the Phase 2 Material You part inspector as a modal bottom sheet on
+/// narrow viewports (< 900) and a compact dialog (max width 420) on wide.
+Future<PartInspectorAction?> showPartInspectorDialog(
+  BuildContext context, {
+  required Schematic schematic,
+  required SchematicPart part,
+}) {
+  final isWide = MediaQuery.sizeOf(context).width >= 900;
+  final body = _PartInspectorBody(
+    schematic: schematic,
+    part: part,
+    isSheet: !isWide,
+  );
+
+  if (isWide) {
+    return showDialog<PartInspectorAction>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Dialog(
+          backgroundColor: AppTokens.of(dialogContext).surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.card),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 420,
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.88,
+            ),
+            child: body,
+          ),
+        ),
+      ),
+    );
+  }
+
+  return showModalBottomSheet<PartInspectorAction>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: AppTokens.of(context).surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadius.sheet),
+      ),
+    ),
+    clipBehavior: Clip.antiAlias,
+    builder: (sheetContext) => Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.9,
+          ),
+          child: body,
+        ),
+      ),
+    ),
+  );
+}
+
+class _PartInspectorBody extends StatefulWidget {
+  const _PartInspectorBody({
+    required this.schematic,
+    required this.part,
+    required this.isSheet,
+  });
+
+  final Schematic schematic;
+  final SchematicPart part;
+  final bool isSheet;
+
+  @override
+  State<_PartInspectorBody> createState() => _PartInspectorBodyState();
+}
+
+class _PartInspectorBodyState extends State<_PartInspectorBody> {
   late final TextEditingController _valueController;
+  late final String _initialText;
+  late final UnitOption _initialUnit;
+
   late ControlKind _selectedControlKind;
+  late UnitOption _selectedUnit;
   PinRef? _selectedPlusRef;
   PinRef? _selectedMinusRef;
   String? _selectedCurrentRef;
@@ -81,9 +142,17 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
     super.initState();
     final part = widget.part;
     _selectedControlKind = part.type.controlKind;
-    _valueController = TextEditingController(
-      text: part.value != null ? _cleanNumString(part.value!) : '',
-    );
+    _initialUnit = pickInitialUnit(part.type, part.value);
+    _selectedUnit = _initialUnit;
+
+    if (part.value != null && part.type != PartType.gnd) {
+      final shown = part.value! / _initialUnit.factorToBase;
+      _initialText = formatEditableNumber(shown);
+    } else {
+      _initialText = '';
+    }
+    _valueController = TextEditingController(text: _initialText);
+
     final vCtrl = part.control?.voltage;
     if (vCtrl != null && vCtrl.length == 2) {
       _selectedPlusRef = vCtrl[0];
@@ -98,13 +167,6 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
     super.dispose();
   }
 
-  String _cleanNumString(double v) {
-    if (v == v.roundToDouble() && v.abs() < 1e9) {
-      return v.round().toString();
-    }
-    return v.toString();
-  }
-
   List<PinRef> _allPinOptions() {
     final options = <PinRef>[];
     for (final p in widget.schematic.parts) {
@@ -115,6 +177,78 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
     return options;
   }
 
+  void _toggleSign() {
+    final text = _valueController.text.trim();
+    if (text.isEmpty) {
+      setState(() {
+        _valueController.value = const TextEditingValue(
+          text: '-',
+          selection: TextSelection.collapsed(offset: 1),
+        );
+        _errorText = null;
+      });
+      return;
+    }
+    final normalized = normalizeNumericInput(text);
+    final next = normalized.startsWith('-')
+        ? normalized.substring(1)
+        : '-$normalized';
+    setState(() {
+      _valueController.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+      _errorText = null;
+    });
+  }
+
+  void _selectPreset(double preset) {
+    FocusScope.of(context).unfocus();
+    final formatted = formatEditableNumber(preset);
+    setState(() {
+      _valueController.value = TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+      _errorText = null;
+    });
+  }
+
+  double? _currentShownValue() {
+    final parsed = parseNumericInput(_valueController.text);
+    if (parsed.isEmpty || parsed.error != null) return null;
+    return parsed.value;
+  }
+
+  void _switchControlKind(ControlKind nextKind) {
+    if (_selectedControlKind == nextKind) return;
+    final currentParsed = parseNumericInput(_valueController.text);
+    final baseValue = currentParsed.value != null
+        ? roundToSignificantDigits(
+            currentParsed.value! * _selectedUnit.factorToBase,
+            15,
+          )
+        : widget.part.value;
+
+    setState(() {
+      _selectedControlKind = nextKind;
+      _errorText = null;
+      final newType = _effectiveType;
+      final options = unitOptionsForPartType(newType);
+      if (options.isNotEmpty) {
+        _selectedUnit = pickInitialUnit(newType, baseValue);
+        if (currentParsed.value != null) {
+          final nextShown = baseValue! / _selectedUnit.factorToBase;
+          final formatted = formatEditableNumber(nextShown);
+          _valueController.value = TextEditingValue(
+            text: formatted,
+            selection: TextSelection.collapsed(offset: formatted.length),
+          );
+        }
+      }
+    });
+  }
+
   void _apply() {
     final part = widget.part;
     if (part.type == PartType.gnd) {
@@ -122,21 +256,37 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
       return;
     }
 
-    final rawText = _valueController.text.trim();
-    double? parsedVal;
-    if (rawText.isNotEmpty) {
-      parsedVal = double.tryParse(rawText);
-      if (parsedVal == null || !parsedVal.isFinite) {
-        setState(() => _errorText = 'مقدار عددی نامعتبر است.');
+    final effectiveType = _effectiveType;
+    final textUnchanged = _valueController.text == _initialText;
+    final unitUnchanged =
+        _selectedUnit.label == _initialUnit.label &&
+        _selectedUnit.factorToBase == _initialUnit.factorToBase;
+    final typeUnchanged = effectiveType == part.type;
+
+    double? resolvedValue;
+    if (textUnchanged && unitUnchanged && typeUnchanged) {
+      // Preserve the exact original double bit-for-bit when neither text nor
+      // unit (nor type) was changed.
+      resolvedValue = part.value;
+    } else {
+      final parsed = parseNumericInput(
+        _valueController.text,
+        mustBePositive: effectiveType == PartType.r,
+      );
+      if (parsed.error != null) {
+        setState(() => _errorText = parsed.error);
         return;
       }
-      if (part.type == PartType.r && parsedVal <= 0) {
-        setState(() => _errorText = 'مقدار مقاومت باید بزرگ‌تر از صفر باشد.');
-        return;
+      if (!parsed.isEmpty && parsed.value != null) {
+        resolvedValue = roundToSignificantDigits(
+          parsed.value! * _selectedUnit.factorToBase,
+          15,
+        );
+      } else {
+        resolvedValue = null;
       }
     }
 
-    final effectiveType = _effectiveType;
     SchematicControl? control;
     if (_isDependentSource) {
       if (_selectedControlKind == ControlKind.voltage) {
@@ -168,7 +318,7 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
         id: part.id,
         type: effectiveType,
         pins: part.pins,
-        value: parsedVal,
+        value: resolvedValue,
         control: control,
         confidence: part.confidence,
       );
@@ -178,12 +328,131 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
     }
   }
 
+  IconData _glyphFor(PartType type) {
+    return switch (type) {
+      PartType.r => Icons.waves_rounded,
+      PartType.v => Icons.battery_charging_full_rounded,
+      PartType.i => Icons.arrow_forward_rounded,
+      PartType.vcvs ||
+      PartType.vccs ||
+      PartType.ccvs ||
+      PartType.cccs => Icons.change_history_rounded,
+      PartType.gnd => Icons.power_input_rounded,
+    };
+  }
+
+  Widget _buildHeader(BuildContext context, PartType effectiveType) {
+    final tokens = AppTokens.of(context);
+    final (boxBg, boxFg) = tokens.partIconBoxColors(effectiveType);
+    final iconStyle = IconButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      fixedSize: const Size(48, 48),
+      padding: EdgeInsets.zero,
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        widget.isSheet ? AppSpacing.sm : AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.md,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: boxBg,
+              borderRadius: BorderRadius.circular(AppRadius.iconBox),
+            ),
+            child: Icon(_glyphFor(effectiveType), color: boxFg, size: 22),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    widget.part.id,
+                    style: engineeringTextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.emphasis,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  partTypeLabel(effectiveType),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                ),
+              ],
+            ),
+          ),
+          if (widget.part.type.pinCount == 2)
+            IconButton(
+              tooltip: 'جابه‌جایی پین‌ها (+ / −)',
+              icon: const Icon(Icons.swap_horiz_rounded, size: 22),
+              color: tokens.ink,
+              style: iconStyle,
+              onPressed: () =>
+                  Navigator.of(context).pop(SwapPinsAction(widget.part.id)),
+            ),
+          IconButton(
+            tooltip: 'حذف المان',
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 22,
+              color: tokens.error,
+            ),
+            style: iconStyle,
+            onPressed: () =>
+                Navigator.of(context).pop(DeletePartAction(widget.part.id)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
     final part = widget.part;
     final effectiveType = _effectiveType;
-    final unit = formatPartUnit(effectiveType);
-    final pinNames = effectiveType.pinNames;
+
+    // GND shows header only plus close button.
+    if (part.type == PartType.gnd) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.isSheet) _SheetHandle(),
+          _buildHeader(context, effectiveType),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            child: OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('بستن'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final unitOptions = unitOptionsForPartType(effectiveType);
+    final presets = quickPresetsForPartType(effectiveType);
+    final currentShown = _currentShownValue();
     final pinOptions = _allPinOptions();
     final currentRefOptions = widget.schematic.parts
         .where((p) => p.type != PartType.gnd)
@@ -193,80 +462,173 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
         .where((p) => p.type != PartType.gnd && p.id != part.id)
         .toList();
 
-    final pinsSummary = [
-      for (var i = 0; i < part.pins.length; i++)
-        '${pinNames[i]}: (${part.pins[i].x}, ${part.pins[i].y})',
-    ].join('  •  ');
-
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.tune_rounded, size: 22),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'ویرایش ${part.id} — ${partTypeShortLabel(effectiveType)}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 390,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.isSheet) _SheetHandle(),
+        _buildHeader(context, effectiveType),
+        Divider(color: tokens.outline, height: 1),
+        Flexible(
           child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  partTypeLabel(effectiveType),
+                  'مقدار',
                   style: TextStyle(
-                    fontSize: 12.5,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.inkMuted,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(
-                    pinsSummary,
-                    style: engineeringTextStyle(fontSize: 12),
-                  ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: TextField(
+                          key: const Key('inspector_value_field'),
+                          controller: _valueController,
+                          textAlign: TextAlign.center,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                            signed: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              kAllowedNumericInputPattern,
+                            ),
+                          ],
+                          style: engineeringTextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.emphasis,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: '—',
+                            hintStyle: engineeringTextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.inkMuted.withValues(alpha: 0.45),
+                            ),
+                            suffixText: _selectedUnit.label,
+                            suffixStyle: engineeringTextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.inkMuted,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.lg,
+                              vertical: AppSpacing.md,
+                            ),
+                          ),
+                          onChanged: (_) => setState(() => _errorText = null),
+                          onSubmitted: (_) => _apply(),
+                        ),
+                      ),
+                    ),
+                    if (effectiveType != PartType.r) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      Material(
+                        color: tokens.surfaceAlt,
+                        borderRadius: BorderRadius.circular(AppRadius.field),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(AppRadius.field),
+                          onTap: _toggleSign,
+                          child: Tooltip(
+                            message: 'تغییر علامت',
+                            child: SizedBox(
+                              width: 48,
+                              height: 56,
+                              child: Center(
+                                child: Text(
+                                  '±',
+                                  style: engineeringTextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.emphasis,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (part.type != PartType.gnd) ...[
-                  const SizedBox(height: 14),
+                if (unitOptions.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
                   Directionality(
                     textDirection: TextDirection.ltr,
-                    child: TextField(
-                      controller: _valueController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                        signed: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'Value ($unit)',
-                        border: const OutlineInputBorder(),
-                        suffixText: unit,
-                        hintText: 'null',
-                        helperText: effectiveType == PartType.r
-                            ? 'مقدار به اهم (یا خالی برای مقدار نامشخص)'
-                            : effectiveType == PartType.i
-                                ? 'مقدار به آمپر (یا خالی برای مقدار نامشخص)'
-                                : 'خالی = مقدار نامشخص (null)',
-                      ),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final unit in unitOptions)
+                          _UnitPillChip(
+                            label: unit.label,
+                            selected: unit.label == _selectedUnit.label,
+                            onTap: () => setState(() {
+                              _selectedUnit = unit;
+                              _errorText = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (presets.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'مقادیر سریع',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final preset in presets)
+                          _PresetPillChip(
+                            label: formatEditableNumber(preset),
+                            selected:
+                                currentShown != null &&
+                                (currentShown - preset).abs() < 1e-12,
+                            onTap: () => _selectPreset(preset),
+                          ),
+                      ],
                     ),
                   ),
                 ],
                 if (_isDependentSource) ...[
-                  const SizedBox(height: 16),
-                  const Text(
+                  const SizedBox(height: AppSpacing.lg),
+                  Divider(color: tokens.outline, height: 1),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
                     'نوع کنترل منبع وابسته',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.ink,
+                    ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpacing.sm),
                   SegmentedButton<ControlKind>(
+                    showSelectedIcon: false,
                     segments: const [
                       ButtonSegment<ControlKind>(
                         value: ControlKind.voltage,
@@ -278,34 +640,34 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                       ),
                     ],
                     selected: {_selectedControlKind},
-                    onSelectionChanged: (selection) {
-                      setState(() {
-                        _selectedControlKind = selection.first;
-                        _errorText = null;
-                      });
-                    },
+                    onSelectionChanged: (selection) =>
+                        _switchControlKind(selection.first),
                   ),
                   if (effectiveType != part.type) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: AppSpacing.sm),
                     Text(
                       'نوع المان به ${effectiveType.jsonName} تغییر می‌کند.',
                       style: TextStyle(
-                        fontSize: 11.5,
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: tokens.primary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ],
                 if (_isDependentSource &&
                     _selectedControlKind == ControlKind.voltage) ...[
-                  const SizedBox(height: 14),
-                  const Text(
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
                     'پین‌های کنترل ولتاژ (V+ و V−)',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.ink,
+                    ),
                   ),
                   if (twoPinParts.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: AppSpacing.sm),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -327,67 +689,62 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                                     part: candidate.id,
                                     pin: candidate.type.pinNames[1],
                                   );
+                                  _errorText = null;
                                 });
                               },
                             ),
                       ],
                     ),
                   ],
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.sm),
                   Directionality(
                     textDirection: TextDirection.ltr,
-                    child: Row(
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: DropdownButtonFormField<PinRef>(
-                            key: ValueKey('plus_$_selectedPlusRef'),
-                            initialValue: pinOptions.contains(_selectedPlusRef)
-                                ? _selectedPlusRef
-                                : null,
-                            decoration: const InputDecoration(
-                              labelText: 'V+ pin',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final ref in pinOptions)
-                                DropdownMenuItem(
-                                  value: ref,
-                                  child: Text(
-                                    formatPinRef(ref),
-                                    style: engineeringTextStyle(fontSize: 12.5),
-                                  ),
-                                ),
-                            ],
-                            onChanged: (val) =>
-                                setState(() => _selectedPlusRef = val),
+                        DropdownButtonFormField<PinRef>(
+                          key: ValueKey('plus_$_selectedPlusRef'),
+                          initialValue: pinOptions.contains(_selectedPlusRef)
+                              ? _selectedPlusRef
+                              : null,
+                          decoration: const InputDecoration(
+                            labelText: 'پین مثبت (V+)',
+                            isDense: true,
                           ),
+                          items: [
+                            for (final ref in pinOptions)
+                              DropdownMenuItem(
+                                value: ref,
+                                child: Text(
+                                  formatPinRef(ref),
+                                  style: engineeringTextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                          ],
+                          onChanged: (val) =>
+                              setState(() => _selectedPlusRef = val),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DropdownButtonFormField<PinRef>(
-                            key: ValueKey('minus_$_selectedMinusRef'),
-                            initialValue: pinOptions.contains(_selectedMinusRef)
-                                ? _selectedMinusRef
-                                : null,
-                            decoration: const InputDecoration(
-                              labelText: 'V− pin',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final ref in pinOptions)
-                                DropdownMenuItem(
-                                  value: ref,
-                                  child: Text(
-                                    formatPinRef(ref),
-                                    style: engineeringTextStyle(fontSize: 12.5),
-                                  ),
-                                ),
-                            ],
-                            onChanged: (val) =>
-                                setState(() => _selectedMinusRef = val),
+                        const SizedBox(height: AppSpacing.sm),
+                        DropdownButtonFormField<PinRef>(
+                          key: ValueKey('minus_$_selectedMinusRef'),
+                          initialValue: pinOptions.contains(_selectedMinusRef)
+                              ? _selectedMinusRef
+                              : null,
+                          decoration: const InputDecoration(
+                            labelText: 'پین منفی (V−)',
+                            isDense: true,
                           ),
+                          items: [
+                            for (final ref in pinOptions)
+                              DropdownMenuItem(
+                                value: ref,
+                                child: Text(
+                                  formatPinRef(ref),
+                                  style: engineeringTextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                          ],
+                          onChanged: (val) =>
+                              setState(() => _selectedMinusRef = val),
                         ),
                       ],
                     ),
@@ -395,15 +752,15 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                 ],
                 if (_isDependentSource &&
                     _selectedControlKind == ControlKind.current) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: AppSpacing.md),
                   DropdownButtonFormField<String>(
                     key: ValueKey('curr_$_selectedCurrentRef'),
-                    initialValue: currentRefOptions.contains(_selectedCurrentRef)
+                    initialValue:
+                        currentRefOptions.contains(_selectedCurrentRef)
                         ? _selectedCurrentRef
                         : null,
                     decoration: const InputDecoration(
                       labelText: 'المان مرجع جریان',
-                      border: OutlineInputBorder(),
                     ),
                     items: [
                       for (final id in currentRefOptions)
@@ -423,52 +780,156 @@ class _PartInspectorDialogState extends State<_PartInspectorDialog> {
                   ),
                 ],
                 if (_errorText != null) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.md),
                   Text(
                     _errorText!,
                     style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                      color: tokens.error,
                       fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                ],
-                if (part.type.pinCount == 2) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        Navigator.of(context).pop(SwapPinsAction(part.id)),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                    label: const Text('جابه‌جایی پین‌ها (a / b)'),
                   ),
                 ],
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton.icon(
-            onPressed: () =>
-                Navigator.of(context).pop(DeletePartAction(part.id)),
-            icon: Icon(
-              Icons.delete_outline,
-              color: Theme.of(context).colorScheme.error,
-              size: 18,
-            ),
-            label: Text(
-              'حذف',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+        Divider(color: tokens.outline, height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                onPressed: _apply,
+                style: FilledButton.styleFrom(
+                  backgroundColor: tokens.accent,
+                  foregroundColor: tokens.onAccent,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: const StadiumBorder(),
+                  textStyle: const TextStyle(
+                    fontFamily: kPersianFontFamily,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: const Icon(Icons.check_rounded, size: 22),
+                label: const Text('اعمال تغییرات'),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: tokens.inkMuted,
+                ),
+                child: const Text('انصراف'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetHandle extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Center(
+        child: Container(
+          width: 40,
+          height: 4,
+          decoration: BoxDecoration(
+            color: tokens.outlineStrong.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(AppRadius.capsule),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UnitPillChip extends StatelessWidget {
+  const _UnitPillChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Material(
+      color: selected ? tokens.emphasis : tokens.surfaceAlt,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 56, minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: engineeringTextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? tokens.onEmphasis : tokens.ink,
             ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('انصراف'),
-          ),
-          if (part.type != PartType.gnd)
-            FilledButton(
-              onPressed: _apply,
-              child: const Text('اعمال تغییرات'),
+        ),
+      ),
+    );
+  }
+}
+
+class _PresetPillChip extends StatelessWidget {
+  const _PresetPillChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Material(
+      color: selected ? tokens.accent : tokens.surfaceAlt,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 54, minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: engineeringTextStyle(
+              fontSize: selected ? 19 : 14,
+              fontWeight: FontWeight.w700,
+              color: selected ? tokens.onAccent : tokens.ink,
             ),
-        ],
+          ),
+        ),
       ),
     );
   }

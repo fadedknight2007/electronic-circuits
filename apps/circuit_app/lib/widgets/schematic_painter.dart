@@ -7,6 +7,27 @@ import '../utils/equation_formatter.dart';
 import '../utils/grid_geometry.dart';
 import '../utils/typography.dart';
 
+/// Placement result for one non-overlapping node voltage label.
+class NodeLabelPlacement {
+  const NodeLabelPlacement({
+    required this.node,
+    required this.text,
+    required this.anchor,
+    required this.rect,
+    required this.needsLeader,
+    required this.leaderStart,
+    required this.leaderEnd,
+  });
+
+  final String node;
+  final String text;
+  final Offset anchor;
+  final Rect rect;
+  final bool needsLeader;
+  final Offset leaderStart;
+  final Offset leaderEnd;
+}
+
 class SchematicPainter extends CustomPainter {
   SchematicPainter({
     required this.schematic,
@@ -28,6 +49,18 @@ class SchematicPainter extends CustomPainter {
     this.wireColor = const Color(0xFF1E3A5F),
     this.incompleteColor = const Color(0xFFD97706),
     this.incompleteFill = const Color(0xFFFEF3C7),
+    this.stepHighlightColor,
+    this.highlightedFromStep = false,
+    this.probeWireFrom,
+    this.probeWireTo,
+    this.probeWireColor,
+    this.probeNodePoint,
+    this.nodeBadgeBackgroundColor,
+    this.nodeBadgeForegroundColor,
+    this.draftColor,
+    this.gridLineColor,
+    this.gridDotColor,
+    this.partValueColor,
   });
 
   final Schematic schematic;
@@ -49,6 +82,174 @@ class SchematicPainter extends CustomPainter {
   final Color wireColor;
   final Color incompleteColor;
   final Color incompleteFill;
+  final Color? stepHighlightColor;
+  final bool highlightedFromStep;
+  final GridPoint? probeWireFrom;
+  final GridPoint? probeWireTo;
+  final Color? probeWireColor;
+  final GridPoint? probeNodePoint;
+  final Color? nodeBadgeBackgroundColor;
+  final Color? nodeBadgeForegroundColor;
+  final Color? draftColor;
+  final Color? gridLineColor;
+  final Color? gridDotColor;
+  final Color? partValueColor;
+
+  Color get _activeHighlightColor =>
+      highlightedFromStep && stepHighlightColor != null
+      ? stepHighlightColor!
+      : colorScheme.primary;
+
+  /// Computes non-overlapping node voltage label placements shared by both
+  /// [paint] and [computeContentBounds] so auto-fit always includes labels.
+  static List<NodeLabelPlacement> computeNodeLabelPlacements({
+    required Schematic schematic,
+    required GridGeometry geometry,
+    Map<GridPoint, String>? nodeOfPoint,
+    Solution? solution,
+    bool showNodeBadges = true,
+  }) {
+    if (!showNodeBadges || nodeOfPoint == null) return const [];
+
+    final repPoint = _representativeNodePoints(nodeOfPoint);
+    if (repPoint.isEmpty) return const [];
+
+    // Build obstacle rectangles for all part bodies and labels.
+    final obstacles = <Rect>[];
+    for (final part in schematic.parts) {
+      if (part.type == PartType.gnd) {
+        final p = geometry.toOffset(part.pins[0]);
+        obstacles.add(Rect.fromLTRB(p.dx - 16, p.dy - 4, p.dx + 16, p.dy + 26));
+        continue;
+      }
+
+      final a = geometry.toOffset(part.pins[0]);
+      final b = geometry.toOffset(part.pins[1]);
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+      final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
+
+      obstacles.add(Rect.fromCenter(center: mid, width: 48, height: 48));
+
+      final valueText = _formatLabelValueText(part);
+      final maxChars = math.max(part.id.length, valueText.length);
+      final estTextWidth = math.max(30.0, maxChars * 6.8 + 8.0);
+      if (isHorizontal) {
+        obstacles.add(
+          Rect.fromLTRB(
+            mid.dx - estTextWidth / 2,
+            mid.dy - 36,
+            mid.dx + estTextWidth / 2,
+            mid.dy + 34,
+          ),
+        );
+      } else {
+        obstacles.add(
+          Rect.fromLTRB(
+            mid.dx - 20,
+            mid.dy - 20,
+            mid.dx + 28 + estTextWidth,
+            mid.dy + 20,
+          ),
+        );
+      }
+    }
+
+    final placed = <NodeLabelPlacement>[];
+    final sortedNodes = repPoint.keys.toList()
+      ..sort((a, b) {
+        final na = double.tryParse(a);
+        final nb = double.tryParse(b);
+        if (na != null && nb != null) return na.compareTo(nb);
+        return a.compareTo(b);
+      });
+
+    for (final node in sortedNodes) {
+      final anchor = geometry.toOffset(repPoint[node]!);
+      final voltage = solution?.nodeVoltages[node];
+      final text = voltage != null
+          ? 'N$node: ${formatVoltage(voltage)}'
+          : 'N$node';
+      final estWidth = text.length * 6.8 + 12.0;
+      const estHeight = 22.0;
+      final hw = estWidth / 2;
+      final hh = estHeight / 2;
+
+      final candidates = <Offset>[
+        // Near ring: above, right, left, below, diagonals.
+        Offset(0, -(hh + 10)),
+        Offset(hw + 12, 0),
+        Offset(-(hw + 12), 0),
+        Offset(0, hh + 14),
+        Offset(hw + 8, -(hh + 10)),
+        Offset(-(hw + 8), -(hh + 10)),
+        Offset(hw + 8, hh + 12),
+        Offset(-(hw + 8), hh + 12),
+        // Extended ring with leader lines.
+        Offset(0, -(hh + 30)),
+        Offset(0, hh + 34),
+        Offset(hw + 28, -(hh + 22)),
+        Offset(-(hw + 28), -(hh + 22)),
+        Offset(hw + 28, hh + 24),
+        Offset(-(hw + 28), hh + 24),
+      ];
+
+      Rect bestRect = Rect.fromCenter(
+        center: anchor + candidates.first,
+        width: estWidth,
+        height: estHeight,
+      );
+      var bestOverlap = double.infinity;
+      var bestIndex = 0;
+
+      for (var i = 0; i < candidates.length; i++) {
+        final rect = Rect.fromCenter(
+          center: anchor + candidates[i],
+          width: estWidth,
+          height: estHeight,
+        );
+        var overlapArea = 0.0;
+        for (final obs in obstacles) {
+          final inter = rect.intersect(obs);
+          if (inter.width > 0 && inter.height > 0) {
+            overlapArea += inter.width * inter.height;
+          }
+        }
+        if (overlapArea == 0.0) {
+          bestRect = rect;
+          bestOverlap = 0.0;
+          bestIndex = i;
+          break;
+        }
+        if (overlapArea < bestOverlap) {
+          bestOverlap = overlapArea;
+          bestRect = rect;
+          bestIndex = i;
+        }
+      }
+
+      final clampedClosest = Offset(
+        anchor.dx.clamp(bestRect.left, bestRect.right),
+        anchor.dy.clamp(bestRect.top, bestRect.bottom),
+      );
+      final distToAnchor = (clampedClosest - anchor).distance;
+      final needsLeader = bestIndex >= 8 || distToAnchor > 16.0;
+
+      placed.add(
+        NodeLabelPlacement(
+          node: node,
+          text: text,
+          anchor: anchor,
+          rect: bestRect,
+          needsLeader: needsLeader,
+          leaderStart: anchor,
+          leaderEnd: clampedClosest,
+        ),
+      );
+      obstacles.add(bestRect.inflate(2));
+    }
+
+    return placed;
+  }
 
   /// Computes the tight visual bounding box in canvas coordinates covering
   /// all wires, part symbols, part labels, ground drops, and node badges.
@@ -95,7 +296,6 @@ class SchematicPainter extends CustomPainter {
       final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
       final isHorizontal = (a.dy - b.dy).abs() < (a.dx - b.dx).abs();
 
-      // Include pins and rotated symbol body halo.
       final pinPad = showReferenceArrows ? 28.0 : 12.0;
       includeRect(Rect.fromCenter(center: a, width: pinPad, height: pinPad));
       includeRect(Rect.fromCenter(center: b, width: pinPad, height: pinPad));
@@ -126,29 +326,21 @@ class SchematicPainter extends CustomPainter {
       }
     }
 
-    if (showNodeBadges && nodeOfPoint != null) {
-      final repPoint = _representativeNodePoints(nodeOfPoint);
-      for (final entry in repPoint.entries) {
-        final node = entry.key;
-        final pos = geometry.toOffset(entry.value);
-        final voltage = solution?.nodeVoltages[node];
-        final text = voltage != null
-            ? 'N$node: ${formatVoltage(voltage)}'
-            : 'N$node';
-        final estWidth = text.length * 6.8 + 14.0;
-        const estHeight = 22.0;
-        final center = pos + const Offset(0, -18);
-        includeRect(
-          Rect.fromCenter(center: center, width: estWidth, height: estHeight),
-        );
-      }
+    final placements = computeNodeLabelPlacements(
+      schematic: schematic,
+      geometry: geometry,
+      nodeOfPoint: nodeOfPoint,
+      solution: solution,
+      showNodeBadges: showNodeBadges,
+    );
+    for (final p in placements) {
+      includeRect(p.rect);
     }
 
     if (!minX.isFinite || !minY.isFinite) {
       return Offset.zero & geometry.canvasSize;
     }
 
-    // Clamp modestly inside the canvas while still adding a small visual safety margin.
     return Rect.fromLTRB(
       math.max(0.0, minX - 4),
       math.max(0.0, minY - 4),
@@ -200,6 +392,24 @@ class SchematicPainter extends CustomPainter {
     _drawWires(canvas);
     _drawJunctionDots(canvas);
 
+    if (probeWireFrom != null && probeWireTo != null) {
+      _drawProbeWireArrow(canvas, probeWireFrom!, probeWireTo!);
+    }
+
+    if (probeNodePoint != null) {
+      final p = geometry.toOffset(probeNodePoint!);
+      final c = probeWireColor ?? colorScheme.primary;
+      canvas.drawCircle(p, 9, Paint()..color = c.withValues(alpha: 0.22));
+      canvas.drawCircle(
+        p,
+        5,
+        Paint()
+          ..color = c
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+    }
+
     for (final part in schematic.parts) {
       _drawPart(canvas, part);
     }
@@ -213,13 +423,15 @@ class SchematicPainter extends CustomPainter {
 
   void _drawGrid(Canvas canvas, Size size) {
     final minorPaint = Paint()
-      ..color = colorScheme.outlineVariant.withValues(
-        alpha: editMode ? 0.45 : 0.25,
+      ..color = (gridLineColor ?? colorScheme.outlineVariant).withValues(
+        alpha: editMode ? 0.55 : 0.25,
       )
       ..strokeWidth = 1.0;
 
     final dotPaint = Paint()
-      ..color = colorScheme.outline.withValues(alpha: editMode ? 0.4 : 0.22);
+      ..color = (gridDotColor ?? colorScheme.outline).withValues(
+        alpha: editMode ? 0.45 : 0.24,
+      );
 
     for (var x = geometry.minX; x <= geometry.maxX; x++) {
       final px = geometry.origin.dx + (x - geometry.minX) * geometry.cellSize;
@@ -249,6 +461,7 @@ class SchematicPainter extends CustomPainter {
   }
 
   void _drawWires(Canvas canvas) {
+    final highlightColor = _activeHighlightColor;
     for (final wire in schematic.wires) {
       if (wire.length < 2) continue;
       for (var i = 0; i < wire.length - 1; i++) {
@@ -262,7 +475,7 @@ class SchematicPainter extends CustomPainter {
         final color = isError
             ? colorScheme.error
             : isHighlighted
-            ? colorScheme.primary
+            ? highlightColor
             : wireColor;
 
         final paint = Paint()
@@ -275,7 +488,38 @@ class SchematicPainter extends CustomPainter {
     }
   }
 
+  void _drawProbeWireArrow(Canvas canvas, GridPoint from, GridPoint to) {
+    final p1 = geometry.toOffset(from);
+    final p2 = geometry.toOffset(to);
+    final diff = p2 - p1;
+    final len = diff.distance;
+    if (len < 1e-3) return;
+    final u = diff / len;
+    final mid = Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2);
+    final color = probeWireColor ?? colorScheme.primary;
+
+    canvas.drawLine(
+      p1,
+      p2,
+      Paint()
+        ..color = color.withValues(alpha: 0.35)
+        ..strokeWidth = 7.0
+        ..strokeCap = StrokeCap.round,
+    );
+
+    final tip = mid + u * math.min(9.0, len * 0.35);
+    final perp = Offset(-u.dy, u.dx);
+    final arrowPaint = Paint()
+      ..color = color
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(tip - u * 8.0 + perp * 5.5, tip, arrowPaint);
+    canvas.drawLine(tip - u * 8.0 - perp * 5.5, tip, arrowPaint);
+  }
+
   void _drawJunctionDots(Canvas canvas) {
+    final highlightColor = _activeHighlightColor;
     final degree = <GridPoint, int>{};
 
     for (final wire in schematic.wires) {
@@ -293,9 +537,7 @@ class SchematicPainter extends CustomPainter {
       }
     }
 
-    // Check T-junctions where a point lies strictly inside another wire segment.
-    final allPts = degree.keys.toList();
-    for (final pt in allPts) {
+    for (final pt in degree.keys.toList()) {
       for (final wire in schematic.wires) {
         for (var i = 0; i < wire.length - 1; i++) {
           final a = wire[i];
@@ -317,7 +559,7 @@ class SchematicPainter extends CustomPainter {
       final dotColor = isError
           ? colorScheme.error
           : isHighlighted
-          ? colorScheme.primary
+          ? highlightColor
           : wireColor;
       canvas.drawCircle(geometry.toOffset(pt), 4.2, Paint()..color = dotColor);
     }
@@ -332,12 +574,13 @@ class SchematicPainter extends CustomPainter {
         part.type.controlKind != ControlKind.none && part.control == null;
     final isIncomplete = isMissingValue || isMissingControl;
 
+    final highlightColor = _activeHighlightColor;
     final accent = isError
         ? colorScheme.error
         : isIncomplete
         ? incompleteColor
         : (isSelected || isHighlighted)
-        ? colorScheme.primary
+        ? highlightColor
         : wireColor;
 
     if (part.type == PartType.gnd) {
@@ -368,7 +611,7 @@ class SchematicPainter extends CustomPainter {
         : isIncomplete
         ? incompleteFill
         : (isSelected || isHighlighted)
-        ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+        ? highlightColor.withValues(alpha: 0.16)
         : colorScheme.surface;
 
     final halfBody = math.min(24.0, dist * 0.36);
@@ -383,7 +626,6 @@ class SchematicPainter extends CustomPainter {
     canvas.translate(mid.dx, mid.dy);
     canvas.rotate(angle);
 
-    // Selection or warning glow halo.
     if (isSelected || isHighlighted || isError || isIncomplete) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -394,7 +636,6 @@ class SchematicPainter extends CustomPainter {
       );
     }
 
-    // Leads from pins to symbol body.
     canvas.drawLine(Offset(-dist / 2, 0), Offset(-halfBody, 0), bodyPaint);
     canvas.drawLine(Offset(halfBody, 0), Offset(dist / 2, 0), bodyPaint);
 
@@ -455,20 +696,16 @@ class SchematicPainter extends CustomPainter {
 
     canvas.restore();
 
-    // Terminal pin dots in edit mode or when selected.
     if (editMode || isSelected) {
       final pinPaint = Paint()..color = accent;
       canvas.drawCircle(a, 3.5, pinPaint);
       canvas.drawCircle(b, 3.5, pinPaint);
     }
 
-    // Show passive voltage polarity (+ at pin a, − at pin b) on every
-    // two-terminal element when reference arrows are enabled.
     if (showReferenceArrows) {
       _drawPinPolarityBadges(canvas, a, b, accent);
     }
 
-    // Label ID and value neatly outside the symbol.
     _drawPartLabel(canvas, part, a, b, mid, accent);
   }
 
@@ -502,8 +739,6 @@ class SchematicPainter extends CustomPainter {
     const wingX = 4.5;
     const wingY = 3.6;
 
-    // Place chevron along the outgoing lead (toward pin b) when there is room,
-    // or neatly beside the body for very short 1-unit parts.
     final Offset tip;
     if (leadLen >= 10) {
       tip = Offset(halfSymbol + leadLen * 0.58, 0);
@@ -521,8 +756,6 @@ class SchematicPainter extends CustomPainter {
     if (dist < 1e-3) return;
     final u = diff / dist;
     final isHorizontal = diff.dy.abs() < diff.dx.abs();
-    // Place horizontal marks below the pins to avoid node badges above them;
-    // place vertical marks to the left to avoid ID/value labels on the right.
     final side = isHorizontal ? const Offset(0, 11) : const Offset(-11, 0);
     final inset = math.min(8.0, dist * 0.14);
     final signPaint = Paint()
@@ -532,7 +765,6 @@ class SchematicPainter extends CustomPainter {
     const s = 3.4;
     final pa = a + u * inset + side;
     final pb = b - u * inset + side;
-    // + at pin a
     canvas.drawLine(
       pa + const Offset(-s, 0),
       pa + const Offset(s, 0),
@@ -543,7 +775,6 @@ class SchematicPainter extends CustomPainter {
       pa + const Offset(0, s),
       signPaint,
     );
-    // − at pin b
     canvas.drawLine(
       pb + const Offset(-s, 0),
       pb + const Offset(s, 0),
@@ -592,16 +823,13 @@ class SchematicPainter extends CustomPainter {
   }
 
   void _drawPlusMinus(Canvas canvas, double offset, double angle, Paint paint) {
-    // Remember pin 0 is at -dist/2 (+ terminal) and pin 1 is at +dist/2 (- terminal).
     final signPaint = Paint()
       ..color = paint.color
       ..strokeWidth = 1.9
       ..strokeCap = StrokeCap.round;
     const s = 4.5;
-    // Plus at -offset (rotation-invariant).
     canvas.drawLine(Offset(-offset - s, 0), Offset(-offset + s, 0), signPaint);
     canvas.drawLine(Offset(-offset, -s), Offset(-offset, s), signPaint);
-    // Minus at +offset kept visually horizontal in screen coordinates.
     final dx = math.cos(angle) * s;
     final dy = -math.sin(angle) * s;
     canvas.drawLine(
@@ -612,7 +840,6 @@ class SchematicPainter extends CustomPainter {
   }
 
   void _drawArrow(Canvas canvas, double halfLen, Paint paint) {
-    // Positive current flows from pin 0 (-x) to pin 1 (+x).
     final arrowPaint = Paint()
       ..color = paint.color
       ..strokeWidth = 2.0
@@ -675,7 +902,7 @@ class SchematicPainter extends CustomPainter {
       text: TextSpan(
         text: valueText,
         style: engineeringTextStyle(
-          color: colorScheme.onSurfaceVariant,
+          color: partValueColor ?? colorScheme.onSurfaceVariant,
           fontSize: 11,
           fontWeight: FontWeight.w500,
         ),
@@ -705,32 +932,47 @@ class SchematicPainter extends CustomPainter {
   }
 
   void _drawNodeBadges(Canvas canvas) {
-    final repPoint = _representativeNodePoints(nodeOfPoint!);
+    final highlightColor = _activeHighlightColor;
+    final placements = computeNodeLabelPlacements(
+      schematic: schematic,
+      geometry: geometry,
+      nodeOfPoint: nodeOfPoint,
+      solution: solution,
+      showNodeBadges: showNodeBadges,
+    );
 
-    for (final entry in repPoint.entries) {
-      final node = entry.key;
-      final pos = geometry.toOffset(entry.value);
-      final voltage = solution?.nodeVoltages[node];
-      final text = voltage != null
-          ? 'N$node: ${formatVoltage(voltage)}'
-          : 'N$node';
-
-      final isHighlighted = highlightedNodes.contains(node);
-      final isError = errorIds.contains(node);
+    for (final p in placements) {
+      final isHighlighted = highlightedNodes.contains(p.node);
+      final isError = errorIds.contains(p.node);
       final bgColor = isError
           ? colorScheme.errorContainer
           : isHighlighted
-          ? colorScheme.primary
-          : colorScheme.secondaryContainer;
+          ? highlightColor
+          : (nodeBadgeBackgroundColor ?? colorScheme.secondaryContainer);
       final fgColor = isError
           ? colorScheme.onErrorContainer
           : isHighlighted
           ? colorScheme.onPrimary
-          : colorScheme.onSecondaryContainer;
+          : (nodeBadgeForegroundColor ?? colorScheme.onSecondaryContainer);
+
+      if (p.needsLeader) {
+        canvas.drawLine(
+          p.leaderStart,
+          p.leaderEnd,
+          Paint()
+            ..color = fgColor.withValues(alpha: 0.45)
+            ..strokeWidth = 1.0,
+        );
+        canvas.drawCircle(
+          p.anchor,
+          2.2,
+          Paint()..color = fgColor.withValues(alpha: 0.65),
+        );
+      }
 
       final tp = TextPainter(
         text: TextSpan(
-          text: text,
+          text: p.text,
           style: engineeringTextStyle(
             color: fgColor,
             fontSize: 10.5,
@@ -741,11 +983,7 @@ class SchematicPainter extends CustomPainter {
       )..layout();
 
       final badgeRect = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: pos + const Offset(0, -18),
-          width: tp.width + 10,
-          height: tp.height + 6,
-        ),
+        p.rect,
         const Radius.circular(6),
       );
       canvas.drawRRect(badgeRect, Paint()..color = bgColor);
@@ -767,9 +1005,10 @@ class SchematicPainter extends CustomPainter {
   }
 
   void _drawDraftOverlays(Canvas canvas) {
+    final previewColor = draftColor ?? colorScheme.tertiary;
     if (draftWirePoints.length >= 2) {
       final paint = Paint()
-        ..color = colorScheme.tertiary
+        ..color = previewColor
         ..strokeWidth = 2.8
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
@@ -787,9 +1026,9 @@ class SchematicPainter extends CustomPainter {
       canvas.drawCircle(
         p,
         7,
-        Paint()..color = colorScheme.tertiary.withValues(alpha: 0.35),
+        Paint()..color = previewColor.withValues(alpha: 0.35),
       );
-      canvas.drawCircle(p, 4, Paint()..color = colorScheme.tertiary);
+      canvas.drawCircle(p, 4, Paint()..color = previewColor);
     }
 
     if (hoverPoint != null && editMode) {
@@ -825,6 +1064,18 @@ class SchematicPainter extends CustomPainter {
         oldDelegate.wireColor != wireColor ||
         oldDelegate.incompleteColor != incompleteColor ||
         oldDelegate.incompleteFill != incompleteFill ||
+        oldDelegate.stepHighlightColor != stepHighlightColor ||
+        oldDelegate.highlightedFromStep != highlightedFromStep ||
+        oldDelegate.probeWireFrom != probeWireFrom ||
+        oldDelegate.probeWireTo != probeWireTo ||
+        oldDelegate.probeWireColor != probeWireColor ||
+        oldDelegate.probeNodePoint != probeNodePoint ||
+        oldDelegate.nodeBadgeBackgroundColor != nodeBadgeBackgroundColor ||
+        oldDelegate.nodeBadgeForegroundColor != nodeBadgeForegroundColor ||
+        oldDelegate.draftColor != draftColor ||
+        oldDelegate.gridLineColor != gridLineColor ||
+        oldDelegate.gridDotColor != gridDotColor ||
+        oldDelegate.partValueColor != partValueColor ||
         oldDelegate.colorScheme != colorScheme;
   }
 }

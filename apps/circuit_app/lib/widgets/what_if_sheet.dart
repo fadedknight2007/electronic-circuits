@@ -319,33 +319,39 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
             Divider(height: 1, color: colorScheme.outlineVariant),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      _hasValidationErrors
-                          ? 'مقدار نامعتبر وجود دارد؛ آخرین نتیجه معتبر نمایش داده می‌شود.'
-                          : _hasChanges
-                          ? 'تغییرات فقط در پیش‌نمایش هستند و مدار اصلی تغییر نکرده است.'
-                          : 'برای مشاهده اثر تغییرات، مقدار یکی از المان‌ها را تغییر دهید.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: _hasValidationErrors
-                            ? colorScheme.error
-                            : colorScheme.onSurfaceVariant,
-                      ),
+                  Text(
+                    _hasValidationErrors
+                        ? 'مقدار نامعتبر وجود دارد؛ آخرین نتیجه معتبر نمایش داده می‌شود.'
+                        : _hasChanges
+                        ? 'تغییرات فقط در پیش‌نمایش هستند و مدار اصلی تغییر نکرده است.'
+                        : 'برای مشاهده اثر تغییرات، مقدار یکی از المان‌ها را تغییر دهید.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: _hasValidationErrors
+                          ? colorScheme.error
+                          : colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('بستن'),
-                  ),
-                  const SizedBox(width: 6),
-                  FilledButton.icon(
-                    onPressed: _canApply ? _apply : null,
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('اعمال تغییرات به مدار'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('بستن'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _canApply ? _apply : null,
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('اعمال تغییرات به مدار'),
+                      ),
+                    ],
                   ),
                 ],
               ),

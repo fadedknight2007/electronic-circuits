@@ -95,8 +95,9 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
           ? QueryKind.voltage
           : QueryKind.current;
       _applyDefaultPins();
-      _selectedElement =
-          _elementOptions.isNotEmpty ? _elementOptions.first : null;
+      _selectedElement = _elementOptions.isNotEmpty
+          ? _elementOptions.first
+          : null;
       _excluded = {};
     });
   }
@@ -110,8 +111,9 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
       _selectedKind = query.kind;
       _excluded = {};
       _applyDefaultPins();
-      _selectedElement =
-          _elementOptions.isNotEmpty ? _elementOptions.first : null;
+      _selectedElement = _elementOptions.isNotEmpty
+          ? _elementOptions.first
+          : null;
 
       switch (query) {
         case SchematicVoltageQuery(:final between):
@@ -162,20 +164,25 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
         case QueryKind.voltage:
           if (_pinA == null || _pinB == null) {
             setState(
-              () => _errorText = 'هر دو پین اندازه\u200cگیری ولتاژ را انتخاب کنید.',
+              () => _errorText =
+                  'هر دو پین اندازه\u200cگیری ولتاژ را انتخاب کنید.',
             );
             return;
           }
           query = SchematicVoltageQuery([_pinA!, _pinB!]);
         case QueryKind.current:
           if (_selectedElement == null || _selectedElement!.isEmpty) {
-            setState(() => _errorText = 'یک المان برای محاسبه جریان انتخاب کنید.');
+            setState(
+              () => _errorText = 'یک المان برای محاسبه جریان انتخاب کنید.',
+            );
             return;
           }
           query = SchematicCurrentQuery(_selectedElement!);
         case QueryKind.power:
           if (_selectedElement == null || _selectedElement!.isEmpty) {
-            setState(() => _errorText = 'یک المان برای محاسبه توان انتخاب کنید.');
+            setState(
+              () => _errorText = 'یک المان برای محاسبه توان انتخاب کنید.',
+            );
             return;
           }
           query = SchematicPowerQuery(_selectedElement!);
@@ -187,10 +194,10 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
           final sortedExclude = _elementOptions
               .where(_excluded.contains)
               .toList(growable: false);
-          query = SchematicTheveninQuery(
-            [_pinA!, _pinB!],
-            exclude: sortedExclude,
-          );
+          query = SchematicTheveninQuery([
+            _pinA!,
+            _pinB!,
+          ], exclude: sortedExclude);
         case QueryKind.norton:
           if (_pinA == null || _pinB == null) {
             setState(() => _errorText = 'دو پین پورت نورتون را انتخاب کنید.');
@@ -199,10 +206,10 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
           final sortedExclude = _elementOptions
               .where(_excluded.contains)
               .toList(growable: false);
-          query = SchematicNortonQuery(
-            [_pinA!, _pinB!],
-            exclude: sortedExclude,
-          );
+          query = SchematicNortonQuery([
+            _pinA!,
+            _pinB!,
+          ], exclude: sortedExclude);
       }
 
       final editIdx = _editingIndex;
@@ -277,8 +284,8 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
                           Text(
                             _formOpen
                                 ? (_editingIndex == null
-                                    ? 'افزودن پرسش جدید'
-                                    : 'ویرایش پرسش')
+                                      ? 'افزودن پرسش جدید'
+                                      : 'ویرایش پرسش')
                                 : 'مدیریت پرسش‌های مدار',
                             style: const TextStyle(
                               fontSize: 16,
@@ -373,18 +380,13 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
           onPressed: canAdd ? _openAddForm : null,
           icon: const Icon(Icons.add_rounded, size: 20),
           label: const Text('افزودن پرسش جدید'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(44),
-          ),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
         ),
         if (!canAdd) ...[
           const SizedBox(height: 8),
           Text(
             'برای افزودن پرسش، ابتدا حداقل یک المان به طرحواره اضافه کنید.',
-            style: TextStyle(
-              fontSize: 12,
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
         ],
@@ -394,12 +396,14 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
 
   Widget _buildForm(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final needsPins = _selectedKind == QueryKind.voltage ||
+    final needsPins =
+        _selectedKind == QueryKind.voltage ||
         _selectedKind == QueryKind.thevenin ||
         _selectedKind == QueryKind.norton;
-    final needsElement = _selectedKind == QueryKind.current ||
-        _selectedKind == QueryKind.power;
-    final needsExclude = _selectedKind == QueryKind.thevenin ||
+    final needsElement =
+        _selectedKind == QueryKind.current || _selectedKind == QueryKind.power;
+    final needsExclude =
+        _selectedKind == QueryKind.thevenin ||
         _selectedKind == QueryKind.norton;
 
     final kindChoices = <(QueryKind, String)>[
@@ -665,7 +669,7 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
               child: OutlinedButton(
                 onPressed: _closeForm,
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
+                  minimumSize: const Size.fromHeight(48),
                 ),
                 child: const Text('انصراف'),
               ),
@@ -675,10 +679,12 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
               child: FilledButton(
                 onPressed: _saveForm,
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
+                  minimumSize: const Size.fromHeight(48),
                 ),
                 child: Text(
                   _editingIndex == null ? 'افزودن پرسش' : 'ذخیره تغییرات',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),

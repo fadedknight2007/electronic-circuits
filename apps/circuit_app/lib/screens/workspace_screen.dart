@@ -62,6 +62,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   bool _hasCustomEdits = false;
   bool _showNodeBadges = true;
   bool _showReferenceArrows = true;
+  bool _showSmartProbe = true;
 
   String? _selectedPartId;
   int? _selectedWireIndex;
@@ -69,6 +70,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   int _canvasFitVersion = 0;
   Set<String> _highlightedPartIds = const {};
   Set<String> _highlightedNodes = const {};
+  bool _highlightedFromStep = false;
 
   ResultsSheetSnap _sheetSnap = ResultsSheetSnap.collapsed;
   double? _sheetHighlightObscuredBottom;
@@ -112,6 +114,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _activeStepIndex = null;
+      _highlightedFromStep = false;
       if (_selectedPartId != null &&
           !_schematic.parts.any((p) => p.id == _selectedPartId)) {
         _selectedPartId = null;
@@ -261,6 +264,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _activeStepIndex = null;
     _highlightedPartIds = const {};
     _highlightedNodes = const {};
+    _highlightedFromStep = false;
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -321,6 +325,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _activeStepIndex = null;
       _highlightedPartIds = partId != null ? {partId} : const {};
       _highlightedNodes = const {};
+      _highlightedFromStep = false;
     });
   }
 
@@ -331,6 +336,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _activeStepIndex = null;
       _highlightedPartIds = const {};
       _highlightedNodes = node != null ? {node} : const {};
+      _highlightedFromStep = false;
     });
   }
 
@@ -340,6 +346,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _selectedWireIndex = wireIndex;
       _activeStepIndex = null;
       _highlightedPartIds = const {};
+      _highlightedFromStep = false;
     });
   }
 
@@ -349,6 +356,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _selectedWireIndex = null;
       _highlightedPartIds = const {};
       _highlightedNodes = const {};
+      _highlightedFromStep = false;
     });
   }
 
@@ -360,9 +368,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (step == null) {
         _highlightedPartIds = const {};
         _highlightedNodes = const {};
+        _highlightedFromStep = false;
       } else {
         _highlightedPartIds = step.elements.toSet();
         _highlightedNodes = step.nodes.toSet();
+        _highlightedFromStep = true;
       }
     });
   }
@@ -419,8 +429,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         type: type,
         pins: [start, end],
       );
-      _applySchematic(res.schematic);
+      final cut = SchematicEditor.cutWiresUnderPart(res.schematic, res.part.id);
+      _applySchematic(cut.schematic);
       _handlePartSelected(res.part.id);
+      if (cut.blockedByJunction) {
+        _showSnack('زیر این قطعه انشعاب هست؛ سیم خودکار بریده نشد.');
+      }
     } on FormatException catch (e) {
       _showSnack(e.message, isError: true);
     }
@@ -801,6 +815,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTokens.of(context).surfaceAlt,
+                    foregroundColor: AppTokens.of(context).ink,
+                    textStyle: const TextStyle(
+                      fontFamily: kPersianFontFamily,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   onPressed: () => Navigator.of(sheetContext).pop(),
                   child: const Text('بستن'),
                 ),
@@ -886,16 +909,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget _buildCanvas({required EdgeInsets obscuredInsets}) {
     return SchematicCanvas(
       schematic: _schematic,
+      conversion: _analysis.conversion,
       nodeOfPoint: _analysis.conversion?.nodeOfPoint,
       solution: _analysis.solution,
       selectedPartId: _selectedPartId,
       highlightedPartIds: _highlightedPartIds,
       highlightedNodes: _highlightedNodes,
+      highlightedFromStep: _highlightedFromStep,
       errorIds: _analysis.involvedIds.toSet(),
       activeTool: _activeTool,
       editMode: _activeTool != EditorTool.select,
       showNodeBadges: _showNodeBadges,
       showReferenceArrows: _showReferenceArrows,
+      enableProbe: _showSmartProbe,
       fitKey: _canvasFitVersion,
       obscuredInsets: obscuredInsets,
       onPartSelected: _handlePartSelected,
@@ -922,19 +948,52 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         length: 2,
         child: Column(
           children: [
-            Material(
-              color: tokens.surfaceAlt,
-              child: const TabBar(
-                tabs: [
-                  Tab(
-                    icon: Icon(Icons.table_chart_outlined, size: 18),
-                    text: 'نتایج عددی',
-                  ),
-                  Tab(
-                    icon: Icon(Icons.school_outlined, size: 18),
-                    text: 'حل تشریحی',
-                  ),
-                ],
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceAlt,
+                  borderRadius: BorderRadius.circular(AppRadius.capsule),
+                ),
+                child: const TabBar(
+                  tabs: [
+                    Tab(
+                      height: 44,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.table_chart_outlined, size: 17),
+                          SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'نتایج عددی',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Tab(
+                      height: 44,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.school_outlined, size: 17),
+                          SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'حل تشریحی',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             Expanded(
@@ -1200,6 +1259,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         hasCustomEdits: _hasCustomEdits,
         showReferenceArrows: _showReferenceArrows,
         showNodeBadges: _showNodeBadges,
+        showSmartProbe: _showSmartProbe,
         themeMode: widget.themeMode,
         onSelectPreset: (index) {
           _selectPreset(index);
@@ -1220,6 +1280,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             setState(() => _showReferenceArrows = !_showReferenceArrows),
         onToggleNodeBadges: () =>
             setState(() => _showNodeBadges = !_showNodeBadges),
+        onToggleSmartProbe: () =>
+            setState(() => _showSmartProbe = !_showSmartProbe),
         onThemeModeChanged: widget.onThemeModeChanged,
         onClearCircuit: _clearCircuit,
       ),

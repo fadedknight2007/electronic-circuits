@@ -368,12 +368,18 @@ void main() {
         await tester.pumpAndSettle();
 
         // Switch control kind to current -> type automatically switches to CCVS.
-        await tester.tap(find.text('کنترل جریان (I)'));
+        final currBtn = find.text('کنترل جریان (I)');
+        await tester.ensureVisible(currBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(currBtn);
         await tester.pumpAndSettle();
         expect(find.text('نوع المان به CCVS تغییر می‌کند.'), findsOneWidget);
 
         // Select a reference element (R1) for current control.
-        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        final currDropdown = find.byType(DropdownButtonFormField<String>);
+        await tester.ensureVisible(currDropdown);
+        await tester.pumpAndSettle();
+        await tester.tap(currDropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.text('R1').last);
         await tester.pumpAndSettle();
@@ -479,11 +485,17 @@ void main() {
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('کنترل جریان (I)'));
+        final currBtn = find.text('کنترل جریان (I)');
+        await tester.ensureVisible(currBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(currBtn);
         await tester.pumpAndSettle();
         expect(find.text('نوع المان به CCCS تغییر می‌کند.'), findsOneWidget);
 
-        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        final currDropdown = find.byType(DropdownButtonFormField<String>);
+        await tester.ensureVisible(currDropdown);
+        await tester.pumpAndSettle();
+        await tester.tap(currDropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.text('R1').last);
         await tester.pumpAndSettle();

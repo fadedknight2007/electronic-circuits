@@ -360,10 +360,16 @@ void main() {
 
         // Enter gain = 3 and switch from VCVS -> CCVS controlled by R1.
         await tester.enterText(find.byType(TextField).first, '3');
-        await tester.tap(find.text('کنترل جریان (I)'));
+        final currBtn = find.text('کنترل جریان (I)');
+        await tester.ensureVisible(currBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(currBtn);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        final currDropdown = find.byType(DropdownButtonFormField<String>);
+        await tester.ensureVisible(currDropdown);
+        await tester.pumpAndSettle();
+        await tester.tap(currDropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.text('R1').last);
         await tester.pumpAndSettle();

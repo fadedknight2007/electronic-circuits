@@ -272,8 +272,9 @@ class EditorToolbar extends StatelessWidget {
         key: const Key('tool_more'),
         tooltip: 'افزودن المان',
         selected: moreActive,
+        isAccent: true,
         onPressed: () => _openPalette(context),
-        child: const Icon(Icons.add_rounded, size: 22),
+        child: const Icon(Icons.add_rounded, size: 24),
       ),
     ];
 
@@ -283,7 +284,6 @@ class EditorToolbar extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(AppRadius.capsule),
-        border: Border.all(color: tokens.outline, width: 1),
         boxShadow: tokens.capsuleShadow,
       ),
       child: isHorizontal
@@ -350,18 +350,28 @@ class _DockButton extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     required this.child,
+    this.isAccent = false,
   });
 
   final String tooltip;
   final bool selected;
+  final bool isAccent;
   final VoidCallback onPressed;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final bg = selected ? tokens.primary : Colors.transparent;
-    final fg = selected ? tokens.onPrimary : tokens.ink;
+    final bg = isAccent
+        ? tokens.accent
+        : selected
+        ? tokens.emphasis
+        : Colors.transparent;
+    final fg = isAccent
+        ? tokens.onAccent
+        : selected
+        ? tokens.onEmphasis
+        : tokens.ink;
 
     return Tooltip(
       message: tooltip,
@@ -370,7 +380,11 @@ class _DockButton extends StatelessWidget {
         height: 48,
         child: Material(
           color: bg,
-          shape: const CircleBorder(),
+          shape: CircleBorder(
+            side: isAccent && selected
+                ? BorderSide(color: tokens.emphasis, width: 2.5)
+                : BorderSide.none,
+          ),
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onPressed,

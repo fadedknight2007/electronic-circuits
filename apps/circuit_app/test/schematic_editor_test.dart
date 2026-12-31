@@ -56,12 +56,18 @@ void main() {
     );
     s = SchematicEditor.updatePart(s, updatedR);
     final resolved = CircuitAnalysisResult.analyze(s);
-    expect(resolved.solution!.elementCurrents[rRes.part.id], closeTo(0.005, 1e-9));
+    expect(
+      resolved.solution!.elementCurrents[rRes.part.id],
+      closeTo(0.005, 1e-9),
+    );
 
     // Swap V1 pins -> voltage/current flips sign
     s = SchematicEditor.swapPartPins(s, vRes.part.id);
     final flipped = CircuitAnalysisResult.analyze(s);
-    expect(flipped.solution!.elementCurrents[rRes.part.id], closeTo(-0.005, 1e-9));
+    expect(
+      flipped.solution!.elementCurrents[rRes.part.id],
+      closeTo(-0.005, 1e-9),
+    );
 
     // JSON round-trip preserves exact schematic
     final jsonText = SchematicEditor.toPrettyJson(s);
@@ -151,51 +157,54 @@ void main() {
     expect(result.errorTitle, 'مقدار المان‌ها وارد نشده است');
   });
 
-  test('analyzeDeletion and removePartCascade clean up controls and queries', () {
-    final s = Schematic(
-      version: 2,
-      parts: [
-        SchematicPart(
-          id: 'R1',
-          type: PartType.r,
-          pins: const [GridPoint(0, 0), GridPoint(2, 0)],
-          value: 100,
-        ),
-        SchematicPart(
-          id: 'E1',
-          type: PartType.vcvs,
-          pins: const [GridPoint(4, 0), GridPoint(4, 2)],
-          value: 2,
-          control: SchematicControl.voltage([
-            PinRef(part: 'R1', pin: 'a'),
+  test(
+    'analyzeDeletion and removePartCascade clean up controls and queries',
+    () {
+      final s = Schematic(
+        version: 2,
+        parts: [
+          SchematicPart(
+            id: 'R1',
+            type: PartType.r,
+            pins: const [GridPoint(0, 0), GridPoint(2, 0)],
+            value: 100,
+          ),
+          SchematicPart(
+            id: 'E1',
+            type: PartType.vcvs,
+            pins: const [GridPoint(4, 0), GridPoint(4, 2)],
+            value: 2,
+            control: SchematicControl.voltage([
+              PinRef(part: 'R1', pin: 'a'),
+              PinRef(part: 'R1', pin: 'b'),
+            ]),
+          ),
+          SchematicPart(
+            id: 'G1',
+            type: PartType.gnd,
+            pins: const [GridPoint(0, 2)],
+          ),
+        ],
+        wires: const [],
+        queries: [
+          SchematicVoltageQuery([
             PinRef(part: 'R1', pin: 'b'),
+            PinRef(part: 'G1', pin: 'g'),
           ]),
-        ),
-        SchematicPart(
-          id: 'G1',
-          type: PartType.gnd,
-          pins: const [GridPoint(0, 2)],
-        ),
-      ],
-      wires: const [],
-      queries: [
-        SchematicVoltageQuery([
-          PinRef(part: 'R1', pin: 'b'),
-          PinRef(part: 'G1', pin: 'g'),
-        ]),
-        SchematicCurrentQuery('R1'),
-      ],
-    );
+          SchematicCurrentQuery('R1'),
+        ],
+      );
 
-    final impact = SchematicEditor.analyzeDeletion(s, 'R1');
-    expect(impact.hasReferences, isTrue);
-    expect(impact.dependentPartIds, equals(['E1']));
-    expect(impact.affectedQueries.length, 2);
+      final impact = SchematicEditor.analyzeDeletion(s, 'R1');
+      expect(impact.hasReferences, isTrue);
+      expect(impact.dependentPartIds, equals(['E1']));
+      expect(impact.affectedQueries.length, 2);
 
-    final cleaned = SchematicEditor.removePartCascade(s, 'R1');
-    expect(cleaned.parts.map((p) => p.id).toList(), equals(['G1']));
-    expect(cleaned.queries, isEmpty);
-  });
+      final cleaned = SchematicEditor.removePartCascade(s, 'R1');
+      expect(cleaned.parts.map((p) => p.id).toList(), equals(['G1']));
+      expect(cleaned.queries, isEmpty);
+    },
+  );
 
   test('query CRUD helpers add, update, remove, and replace immutably', () {
     var s = Schematic(
@@ -240,5 +249,346 @@ void main() {
 
     s = SchematicEditor.replaceQueries(s, [q2, q1]);
     expect(s.queries, equals([q2, q1]));
+  });
+
+  group('cutWiresUnderPart', () {
+    test('splits a longer horizontal wire cleanly at the part pins', () {
+      var s = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(6, 0)],
+        ],
+      );
+      final added = SchematicEditor.addPart(
+        s,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final res = SchematicEditor.cutWiresUnderPart(
+        added.schematic,
+        added.part.id,
+      );
+      expect(res.blockedByJunction, isFalse);
+      expect(
+        res.schematic.wires,
+        equals(const [
+          [GridPoint(0, 0), GridPoint(2, 0)],
+          [GridPoint(4, 0), GridPoint(6, 0)],
+        ]),
+      );
+    });
+
+    test('removes an exact pin-to-pin wire completely', () {
+      final s = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(2, 0), GridPoint(4, 0)],
+        ],
+      );
+      final added = SchematicEditor.addPart(
+        s,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final res = SchematicEditor.cutWiresUnderPart(
+        added.schematic,
+        added.part.id,
+      );
+      expect(res.blockedByJunction, isFalse);
+      expect(res.schematic.wires, isEmpty);
+    });
+
+    test('trims multiple collinear overlapping wires in either direction', () {
+      final s = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(3, 0)],
+          [GridPoint(6, 0), GridPoint(2, 0)],
+        ],
+      );
+      final added = SchematicEditor.addPart(
+        s,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final res = SchematicEditor.cutWiresUnderPart(
+        added.schematic,
+        added.part.id,
+      );
+      expect(res.blockedByJunction, isFalse);
+      expect(
+        res.schematic.wires,
+        equals(const [
+          [GridPoint(0, 0), GridPoint(2, 0)],
+          [GridPoint(6, 0), GridPoint(4, 0)],
+        ]),
+      );
+    });
+
+    test('trims partial cover back to the pin and keeps outside wire', () {
+      final s = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(3, 0)],
+          [GridPoint(4, 0), GridPoint(6, 0)],
+        ],
+      );
+      final added = SchematicEditor.addPart(
+        s,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final res = SchematicEditor.cutWiresUnderPart(
+        added.schematic,
+        added.part.id,
+      );
+      expect(res.blockedByJunction, isFalse);
+      expect(
+        res.schematic.wires,
+        equals(const [
+          [GridPoint(0, 0), GridPoint(2, 0)],
+          [GridPoint(4, 0), GridPoint(6, 0)],
+        ]),
+      );
+    });
+
+    test(
+      'splits L-shaped polyline keeping attached segments on their side',
+      () {
+        final s = Schematic(
+          version: 2,
+          parts: const [],
+          wires: const [
+            [GridPoint(0, 0), GridPoint(6, 0), GridPoint(6, 4)],
+          ],
+        );
+        final added = SchematicEditor.addPart(
+          s,
+          type: PartType.r,
+          pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+        );
+        final res = SchematicEditor.cutWiresUnderPart(
+          added.schematic,
+          added.part.id,
+        );
+        expect(res.blockedByJunction, isFalse);
+        expect(
+          res.schematic.wires,
+          equals(const [
+            [GridPoint(0, 0), GridPoint(2, 0)],
+            [GridPoint(4, 0), GridPoint(6, 0), GridPoint(6, 4)],
+          ]),
+        );
+      },
+    );
+
+    test('handles reversed pin order and vertical parts identically', () {
+      final h = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(6, 0)],
+        ],
+      );
+      final hAdded = SchematicEditor.addPart(
+        h,
+        type: PartType.r,
+        pins: const [GridPoint(4, 0), GridPoint(2, 0)],
+      );
+      final hRes = SchematicEditor.cutWiresUnderPart(
+        hAdded.schematic,
+        hAdded.part.id,
+      );
+      expect(hRes.blockedByJunction, isFalse);
+      expect(
+        hRes.schematic.wires,
+        equals(const [
+          [GridPoint(0, 0), GridPoint(2, 0)],
+          [GridPoint(4, 0), GridPoint(6, 0)],
+        ]),
+      );
+
+      final v = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(2, 0), GridPoint(2, 6)],
+        ],
+      );
+      final vAdded = SchematicEditor.addPart(
+        v,
+        type: PartType.v,
+        pins: const [GridPoint(2, 4), GridPoint(2, 2)],
+      );
+      final vRes = SchematicEditor.cutWiresUnderPart(
+        vAdded.schematic,
+        vAdded.part.id,
+      );
+      expect(vRes.blockedByJunction, isFalse);
+      expect(
+        vRes.schematic.wires,
+        equals(const [
+          [GridPoint(2, 0), GridPoint(2, 2)],
+          [GridPoint(2, 4), GridPoint(2, 6)],
+        ]),
+      );
+    });
+
+    test('leaves GND, diagonal parts, and unconnected crossings unchanged', () {
+      final s = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(6, 0)],
+          [GridPoint(3, -2), GridPoint(3, 2)], // unconnected crossing
+        ],
+      );
+      final gnd = SchematicEditor.addPart(
+        s,
+        type: PartType.gnd,
+        pins: const [GridPoint(3, 0)],
+      );
+      final gndRes = SchematicEditor.cutWiresUnderPart(
+        gnd.schematic,
+        gnd.part.id,
+      );
+      expect(gndRes.blockedByJunction, isFalse);
+      expect(gndRes.schematic.wires, equals(s.wires));
+
+      final diag = SchematicEditor.addPart(
+        s,
+        type: PartType.r,
+        pins: const [GridPoint(1, 0), GridPoint(3, 2)],
+      );
+      final diagRes = SchematicEditor.cutWiresUnderPart(
+        diag.schematic,
+        diag.part.id,
+      );
+      expect(diagRes.blockedByJunction, isFalse);
+      expect(diagRes.schematic.wires, equals(s.wires));
+
+      // Non-connecting perpendicular crossing must NOT block cutting.
+      final horiz = SchematicEditor.addPart(
+        s,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final horizRes = SchematicEditor.cutWiresUnderPart(
+        horiz.schematic,
+        horiz.part.id,
+      );
+      expect(horizRes.blockedByJunction, isFalse);
+      expect(
+        horizRes.schematic.wires,
+        equals(const [
+          [GridPoint(0, 0), GridPoint(2, 0)],
+          [GridPoint(4, 0), GridPoint(6, 0)],
+          [GridPoint(3, -2), GridPoint(3, 2)],
+        ]),
+      );
+    });
+
+    test('blocks cutting when a junction or another pin lies inside span', () {
+      final tJunction = Schematic(
+        version: 2,
+        parts: const [],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(6, 0)],
+          [GridPoint(3, 0), GridPoint(3, 2)],
+        ],
+      );
+      final r1 = SchematicEditor.addPart(
+        tJunction,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final tRes = SchematicEditor.cutWiresUnderPart(r1.schematic, r1.part.id);
+      expect(tRes.blockedByJunction, isTrue);
+      expect(tRes.schematic.wires, equals(tJunction.wires));
+
+      final withPin = Schematic(
+        version: 2,
+        parts: [
+          SchematicPart(
+            id: 'G1',
+            type: PartType.gnd,
+            pins: const [GridPoint(3, 0)],
+          ),
+        ],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(6, 0)],
+        ],
+      );
+      final r2 = SchematicEditor.addPart(
+        withPin,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+      );
+      final pinRes = SchematicEditor.cutWiresUnderPart(
+        r2.schematic,
+        r2.part.id,
+      );
+      expect(pinRes.blockedByJunction, isTrue);
+      expect(pinRes.schematic.wires, equals(withPin.wires));
+    });
+
+    test('solved circuit proves placed resistor is no longer shorted', () {
+      final base = Schematic(
+        version: 2,
+        parts: [
+          SchematicPart(
+            id: 'V1',
+            type: PartType.v,
+            pins: const [GridPoint(0, 0), GridPoint(0, 4)],
+            value: 10,
+          ),
+          SchematicPart(
+            id: 'R1',
+            type: PartType.r,
+            pins: const [GridPoint(6, 0), GridPoint(6, 4)],
+            value: 1000,
+          ),
+          SchematicPart(
+            id: 'G1',
+            type: PartType.gnd,
+            pins: const [GridPoint(0, 4)],
+          ),
+        ],
+        wires: const [
+          [GridPoint(0, 0), GridPoint(6, 0)],
+          [GridPoint(0, 4), GridPoint(6, 4)],
+        ],
+      );
+
+      final added = SchematicEditor.addPart(
+        base,
+        type: PartType.r,
+        pins: const [GridPoint(2, 0), GridPoint(4, 0)],
+        value: 1000,
+      );
+      final shorted = CircuitAnalysisResult.analyze(added.schematic);
+      expect(
+        shorted.solution!.elementCurrents[added.part.id],
+        closeTo(0.0, 1e-12),
+      );
+
+      final cut = SchematicEditor.cutWiresUnderPart(
+        added.schematic,
+        added.part.id,
+      );
+      expect(cut.blockedByJunction, isFalse);
+      final fixed = CircuitAnalysisResult.analyze(cut.schematic);
+      expect(fixed.isValid, isTrue);
+      // Two 1 kΩ resistors in series with 10 V => 5 mA!
+      expect(
+        fixed.solution!.elementCurrents[added.part.id],
+        closeTo(0.005, 1e-9),
+      );
+      expect(fixed.solution!.elementCurrents['R1'], closeTo(0.005, 1e-9));
+    });
   });
 }

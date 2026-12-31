@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:circuit_core/circuit_core.dart';
 
@@ -23,11 +24,11 @@ class SchematicEditor {
   const SchematicEditor._();
 
   static Schematic empty() => Schematic(
-        version: 2,
-        parts: const [],
-        wires: const [],
-        queries: const [],
-      );
+    version: 2,
+    parts: const [],
+    wires: const [],
+    queries: const [],
+  );
 
   static String idPrefix(PartType type) {
     switch (type) {
@@ -160,6 +161,220 @@ class SchematicEditor {
     );
   }
 
+  /// Splits and trims any wire segments collinear with and overlapping the open
+  /// interval between the two pins of [partId] so a newly placed two-pin part
+  /// is not shorted by an underlying wire.
+  ///
+  /// Does nothing for GND, diagonal parts, missing parts, or when no wire
+  /// overlaps the open span. If another part's pin or a connecting
+  /// non-collinear wire lies inside the open span (following `toNetlist`
+  /// semantics), cuts nothing and returns `blockedByJunction: true`.
+  static ({Schematic schematic, bool blockedByJunction}) cutWiresUnderPart(
+    Schematic schematic,
+    String partId,
+  ) {
+    SchematicPart? part;
+    for (final p in schematic.parts) {
+      if (p.id == partId) {
+        part = p;
+        break;
+      }
+    }
+    if (part == null || part.type == PartType.gnd || part.pins.length != 2) {
+      return (schematic: schematic, blockedByJunction: false);
+    }
+
+    final p0 = part.pins[0];
+    final p1 = part.pins[1];
+    if (p0 == p1) {
+      return (schematic: schematic, blockedByJunction: false);
+    }
+    final isHorizontal = p0.y == p1.y;
+    final isVertical = p0.x == p1.x;
+    if (!isHorizontal && !isVertical) {
+      return (schematic: schematic, blockedByJunction: false);
+    }
+
+    final lineCoord = isHorizontal ? p0.y : p0.x;
+    final lo = isHorizontal ? math.min(p0.x, p1.x) : math.min(p0.y, p1.y);
+    final hi = isHorizontal ? math.max(p0.x, p1.x) : math.max(p0.y, p1.y);
+
+    GridPoint makePt(int t) =>
+        isHorizontal ? GridPoint(t, lineCoord) : GridPoint(lineCoord, t);
+
+    bool inOpenSpan(GridPoint pt) {
+      final coord = isHorizontal ? pt.y : pt.x;
+      final t = isHorizontal ? pt.x : pt.y;
+      return coord == lineCoord && t > lo && t < hi;
+    }
+
+    bool isCollinearOverlapping(GridPoint a, GridPoint b) {
+      final aCoord = isHorizontal ? a.y : a.x;
+      final bCoord = isHorizontal ? b.y : b.x;
+      if (aCoord != lineCoord || bCoord != lineCoord) return false;
+      final segLo = isHorizontal ? math.min(a.x, b.x) : math.min(a.y, b.y);
+      final segHi = isHorizontal ? math.max(a.x, b.x) : math.max(a.y, b.y);
+      return segLo < hi && segHi > lo;
+    }
+
+    // 1. Check whether any wire segment is collinear with and overlaps (lo, hi).
+    var hasOverlap = false;
+    for (final wire in schematic.wires) {
+      for (var i = 0; i < wire.length - 1; i++) {
+        if (isCollinearOverlapping(wire[i], wire[i + 1])) {
+          hasOverlap = true;
+          break;
+        }
+      }
+      if (hasOverlap) break;
+    }
+    if (!hasOverlap) {
+      return (schematic: schematic, blockedByJunction: false);
+    }
+
+    // 2. Junction check inside the open span (lo, hi), following toNetlist:
+    //    - Any other part's pin inside the open span.
+    //    - Any non-collinear wire segment touching a registered point (vertex
+    //      or pin) inside the open span.
+    final registeredInSpan = <GridPoint>{};
+    for (final other in schematic.parts) {
+      if (other.id == partId) continue;
+      for (final pin in other.pins) {
+        if (inOpenSpan(pin)) {
+          return (schematic: schematic, blockedByJunction: true);
+        }
+      }
+    }
+    for (final wire in schematic.wires) {
+      for (final vertex in wire) {
+        if (inOpenSpan(vertex)) {
+          registeredInSpan.add(vertex);
+        }
+      }
+    }
+
+    bool pointOnOrthoSeg(GridPoint pt, GridPoint a, GridPoint b) {
+      if (a.y == b.y && pt.y == a.y) {
+        return pt.x >= math.min(a.x, b.x) && pt.x <= math.max(a.x, b.x);
+      }
+      if (a.x == b.x && pt.x == a.x) {
+        return pt.y >= math.min(a.y, b.y) && pt.y <= math.max(a.y, b.y);
+      }
+      return false;
+    }
+
+    for (final wire in schematic.wires) {
+      for (var i = 0; i < wire.length - 1; i++) {
+        final a = wire[i];
+        final b = wire[i + 1];
+        final aCoord = isHorizontal ? a.y : a.x;
+        final bCoord = isHorizontal ? b.y : b.x;
+        final isCollinear = aCoord == lineCoord && bCoord == lineCoord;
+        if (isCollinear) continue;
+
+        if (inOpenSpan(a) || inOpenSpan(b)) {
+          return (schematic: schematic, blockedByJunction: true);
+        }
+        for (final pt in registeredInSpan) {
+          if (pointOnOrthoSeg(pt, a, b)) {
+            return (schematic: schematic, blockedByJunction: true);
+          }
+        }
+      }
+    }
+
+    // 3. Subtract the open span (lo, hi) from every collinear overlapping
+    //    segment while preserving polyline attachments and wire order.
+    List<GridPoint> cleanPiece(List<GridPoint> raw) {
+      final out = <GridPoint>[];
+      for (final pt in raw) {
+        if (out.isEmpty || out.last != pt) {
+          out.add(pt);
+        }
+      }
+      return out;
+    }
+
+    final nextWires = <List<GridPoint>>[];
+    for (final wire in schematic.wires) {
+      if (wire.length < 2) continue;
+
+      final pieces = <List<GridPoint>>[];
+      var current = <GridPoint>[];
+
+      void flushCurrent() {
+        final cleaned = cleanPiece(current);
+        if (cleaned.length >= 2) {
+          pieces.add(cleaned);
+        }
+        current = <GridPoint>[];
+      }
+
+      for (var i = 0; i < wire.length - 1; i++) {
+        final a = wire[i];
+        final b = wire[i + 1];
+        if (a == b) continue;
+
+        if (!isCollinearOverlapping(a, b)) {
+          if (current.isEmpty) {
+            current.add(a);
+          } else if (current.last != a) {
+            flushCurrent();
+            current.add(a);
+          }
+          current.add(b);
+          continue;
+        }
+
+        final aT = isHorizontal ? a.x : a.y;
+        final bT = isHorizontal ? b.x : b.y;
+
+        if (aT < lo) {
+          if (current.isEmpty) {
+            current.add(a);
+          } else if (current.last != a) {
+            flushCurrent();
+            current.add(a);
+          }
+          current.add(makePt(lo));
+          flushCurrent();
+        } else if (aT > hi) {
+          if (current.isEmpty) {
+            current.add(a);
+          } else if (current.last != a) {
+            flushCurrent();
+            current.add(a);
+          }
+          current.add(makePt(hi));
+          flushCurrent();
+        } else {
+          flushCurrent();
+        }
+
+        if (bT < lo) {
+          current = <GridPoint>[makePt(lo), b];
+        } else if (bT > hi) {
+          current = <GridPoint>[makePt(hi), b];
+        }
+      }
+      flushCurrent();
+
+      for (final piece in pieces) {
+        nextWires.add(piece);
+      }
+    }
+
+    return (
+      schematic: Schematic(
+        version: schematic.version,
+        parts: schematic.parts,
+        wires: nextWires,
+        queries: schematic.queries,
+      ),
+      blockedByJunction: false,
+    );
+  }
+
   static bool _controlReferencesAny(
     SchematicControl? control,
     Set<String> removedIds,
@@ -238,9 +453,7 @@ class SchematicEditor {
       );
     }
     if (impact.affectedQueries.isNotEmpty) {
-      throw FormatException(
-        'المان "$partId" در پرسش‌های مدار استفاده می‌شود.',
-      );
+      throw FormatException('المان "$partId" در پرسش‌های مدار استفاده می‌شود.');
     }
     return Schematic(
       version: 2,
@@ -258,8 +471,9 @@ class SchematicEditor {
       version: 2,
       parts: schematic.parts.where((p) => !removed.contains(p.id)).toList(),
       wires: schematic.wires,
-      queries:
-          schematic.queries.where((q) => !_queryReferencesAny(q, removed)).toList(),
+      queries: schematic.queries
+          .where((q) => !_queryReferencesAny(q, removed))
+          .toList(),
     );
   }
 

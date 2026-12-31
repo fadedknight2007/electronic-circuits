@@ -56,6 +56,10 @@ Future<void> toggleNodeBadgesFromDrawer(
   return _tapDrawerItem(tester, find.text(label));
 }
 
+Future<void> toggleSmartProbeFromDrawer(WidgetTester tester) {
+  return _tapDrawerItem(tester, find.text('پیش‌نمایش هوشمند'));
+}
+
 /// Cycles the narrow-layout results sheet via its drag handle (`collapsed -> half -> full`).
 Future<void> expandResultsSheet(
   WidgetTester tester, {
