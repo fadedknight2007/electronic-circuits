@@ -25,6 +25,9 @@ class SchematicPainter extends CustomPainter {
     this.showReferenceArrows = true,
     this.showGrid = true,
     this.editMode = false,
+    this.wireColor = const Color(0xFF1E3A5F),
+    this.incompleteColor = const Color(0xFFD97706),
+    this.incompleteFill = const Color(0xFFFEF3C7),
   });
 
   final Schematic schematic;
@@ -43,6 +46,9 @@ class SchematicPainter extends CustomPainter {
   final bool showReferenceArrows;
   final bool showGrid;
   final bool editMode;
+  final Color wireColor;
+  final Color incompleteColor;
+  final Color incompleteFill;
 
   /// Computes the tight visual bounding box in canvas coordinates covering
   /// all wires, part symbols, part labels, ground drops, and node badges.
@@ -160,9 +166,7 @@ class SchematicPainter extends CustomPainter {
       if (node == '0') continue;
       final pt = entry.key;
       final prev = repPoint[node];
-      if (prev == null ||
-          pt.y < prev.y ||
-          (pt.y == prev.y && pt.x < prev.x)) {
+      if (prev == null || pt.y < prev.y || (pt.y == prev.y && pt.x < prev.x)) {
         repPoint[node] = pt;
       }
     }
@@ -209,7 +213,9 @@ class SchematicPainter extends CustomPainter {
 
   void _drawGrid(Canvas canvas, Size size) {
     final minorPaint = Paint()
-      ..color = colorScheme.outlineVariant.withValues(alpha: editMode ? 0.45 : 0.25)
+      ..color = colorScheme.outlineVariant.withValues(
+        alpha: editMode ? 0.45 : 0.25,
+      )
       ..strokeWidth = 1.0;
 
     final dotPaint = Paint()
@@ -256,8 +262,8 @@ class SchematicPainter extends CustomPainter {
         final color = isError
             ? colorScheme.error
             : isHighlighted
-                ? colorScheme.primary
-                : const Color(0xFF1E3A5F);
+            ? colorScheme.primary
+            : wireColor;
 
         final paint = Paint()
           ..color = color
@@ -311,13 +317,9 @@ class SchematicPainter extends CustomPainter {
       final dotColor = isError
           ? colorScheme.error
           : isHighlighted
-              ? colorScheme.primary
-              : const Color(0xFF1E3A5F);
-      canvas.drawCircle(
-        geometry.toOffset(pt),
-        4.2,
-        Paint()..color = dotColor,
-      );
+          ? colorScheme.primary
+          : wireColor;
+      canvas.drawCircle(geometry.toOffset(pt), 4.2, Paint()..color = dotColor);
     }
   }
 
@@ -333,10 +335,10 @@ class SchematicPainter extends CustomPainter {
     final accent = isError
         ? colorScheme.error
         : isIncomplete
-            ? const Color(0xFFD97706)
-            : (isSelected || isHighlighted)
-                ? colorScheme.primary
-                : const Color(0xFF1E3A5F);
+        ? incompleteColor
+        : (isSelected || isHighlighted)
+        ? colorScheme.primary
+        : wireColor;
 
     if (part.type == PartType.gnd) {
       _drawGround(canvas, geometry.toOffset(part.pins[0]), accent, isSelected);
@@ -364,10 +366,10 @@ class SchematicPainter extends CustomPainter {
     final fillColor = isError
         ? colorScheme.errorContainer.withValues(alpha: 0.45)
         : isIncomplete
-            ? const Color(0xFFFEF3C7)
-            : (isSelected || isHighlighted)
-                ? colorScheme.primaryContainer.withValues(alpha: 0.55)
-                : colorScheme.surface;
+        ? incompleteFill
+        : (isSelected || isHighlighted)
+        ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+        : colorScheme.surface;
 
     final halfBody = math.min(24.0, dist * 0.36);
     final halfSymbol = switch (part.type) {
@@ -385,11 +387,7 @@ class SchematicPainter extends CustomPainter {
     if (isSelected || isHighlighted || isError || isIncomplete) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset.zero,
-            width: dist + 8,
-            height: 44,
-          ),
+          Rect.fromCenter(center: Offset.zero, width: dist + 8, height: 44),
           const Radius.circular(10),
         ),
         Paint()..color = accent.withValues(alpha: 0.12),
@@ -513,24 +511,11 @@ class SchematicPainter extends CustomPainter {
       tip = Offset(math.min(halfDist - 2, 10), -13);
       canvas.drawLine(tip - const Offset(10, 0), tip, chevronPaint);
     }
-    canvas.drawLine(
-      tip + const Offset(-wingX, -wingY),
-      tip,
-      chevronPaint,
-    );
-    canvas.drawLine(
-      tip + const Offset(-wingX, wingY),
-      tip,
-      chevronPaint,
-    );
+    canvas.drawLine(tip + const Offset(-wingX, -wingY), tip, chevronPaint);
+    canvas.drawLine(tip + const Offset(-wingX, wingY), tip, chevronPaint);
   }
 
-  void _drawPinPolarityBadges(
-    Canvas canvas,
-    Offset a,
-    Offset b,
-    Color accent,
-  ) {
+  void _drawPinPolarityBadges(Canvas canvas, Offset a, Offset b, Color accent) {
     final diff = b - a;
     final dist = diff.distance;
     if (dist < 1e-3) return;
@@ -548,10 +533,22 @@ class SchematicPainter extends CustomPainter {
     final pa = a + u * inset + side;
     final pb = b - u * inset + side;
     // + at pin a
-    canvas.drawLine(pa + const Offset(-s, 0), pa + const Offset(s, 0), signPaint);
-    canvas.drawLine(pa + const Offset(0, -s), pa + const Offset(0, s), signPaint);
+    canvas.drawLine(
+      pa + const Offset(-s, 0),
+      pa + const Offset(s, 0),
+      signPaint,
+    );
+    canvas.drawLine(
+      pa + const Offset(0, -s),
+      pa + const Offset(0, s),
+      signPaint,
+    );
     // − at pin b
-    canvas.drawLine(pb + const Offset(-s, 0), pb + const Offset(s, 0), signPaint);
+    canvas.drawLine(
+      pb + const Offset(-s, 0),
+      pb + const Offset(s, 0),
+      signPaint,
+    );
   }
 
   void _drawCircleSource(
@@ -594,12 +591,7 @@ class SchematicPainter extends CustomPainter {
     }
   }
 
-  void _drawPlusMinus(
-    Canvas canvas,
-    double offset,
-    double angle,
-    Paint paint,
-  ) {
+  void _drawPlusMinus(Canvas canvas, double offset, double angle, Paint paint) {
     // Remember pin 0 is at -dist/2 (+ terminal) and pin 1 is at +dist/2 (- terminal).
     final signPaint = Paint()
       ..color = paint.color
@@ -627,16 +619,8 @@ class SchematicPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawLine(Offset(-halfLen, 0), Offset(halfLen, 0), arrowPaint);
-    canvas.drawLine(
-      Offset(halfLen - 5.5, -5),
-      Offset(halfLen, 0),
-      arrowPaint,
-    );
-    canvas.drawLine(
-      Offset(halfLen - 5.5, 5),
-      Offset(halfLen, 0),
-      arrowPaint,
-    );
+    canvas.drawLine(Offset(halfLen - 5.5, -5), Offset(halfLen, 0), arrowPaint);
+    canvas.drawLine(Offset(halfLen - 5.5, 5), Offset(halfLen, 0), arrowPaint);
   }
 
   void _drawGround(Canvas canvas, Offset p, Color color, bool isSelected) {
@@ -654,7 +638,11 @@ class SchematicPainter extends CustomPainter {
     canvas.drawLine(p, p + const Offset(0, 10), paint);
     canvas.drawLine(p + const Offset(-13, 10), p + const Offset(13, 10), paint);
     canvas.drawLine(p + const Offset(-8, 16), p + const Offset(8, 16), paint);
-    canvas.drawLine(p + const Offset(-3.5, 22), p + const Offset(3.5, 22), paint);
+    canvas.drawLine(
+      p + const Offset(-3.5, 22),
+      p + const Offset(3.5, 22),
+      paint,
+    );
   }
 
   void _drawPartLabel(
@@ -702,17 +690,17 @@ class SchematicPainter extends CustomPainter {
       );
       idPainter.paint(
         canvas,
-        Offset(labelOffset.dx - idPainter.width / 2, labelOffset.dy - idPainter.height / 2),
+        Offset(
+          labelOffset.dx - idPainter.width / 2,
+          labelOffset.dy - idPainter.height / 2,
+        ),
       );
     } else {
       idPainter.paint(
         canvas,
         Offset(labelOffset.dx, mid.dy - idPainter.height),
       );
-      valPainter.paint(
-        canvas,
-        Offset(labelOffset.dx, mid.dy + 1),
-      );
+      valPainter.paint(canvas, Offset(labelOffset.dx, mid.dy + 1));
     }
   }
 
@@ -732,13 +720,13 @@ class SchematicPainter extends CustomPainter {
       final bgColor = isError
           ? colorScheme.errorContainer
           : isHighlighted
-              ? colorScheme.primary
-              : colorScheme.secondaryContainer;
+          ? colorScheme.primary
+          : colorScheme.secondaryContainer;
       final fgColor = isError
           ? colorScheme.onErrorContainer
           : isHighlighted
-              ? colorScheme.onPrimary
-              : colorScheme.onSecondaryContainer;
+          ? colorScheme.onPrimary
+          : colorScheme.onSecondaryContainer;
 
       final tp = TextPainter(
         text: TextSpan(
@@ -814,11 +802,7 @@ class SchematicPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0,
       );
-      canvas.drawCircle(
-        p,
-        3.2,
-        Paint()..color = colorScheme.primary,
-      );
+      canvas.drawCircle(p, 3.2, Paint()..color = colorScheme.primary);
     }
   }
 
@@ -837,6 +821,10 @@ class SchematicPainter extends CustomPainter {
         oldDelegate.draftPinStart != draftPinStart ||
         oldDelegate.showNodeBadges != showNodeBadges ||
         oldDelegate.showReferenceArrows != showReferenceArrows ||
-        oldDelegate.editMode != editMode;
+        oldDelegate.editMode != editMode ||
+        oldDelegate.wireColor != wireColor ||
+        oldDelegate.incompleteColor != incompleteColor ||
+        oldDelegate.incompleteFill != incompleteFill ||
+        oldDelegate.colorScheme != colorScheme;
   }
 }

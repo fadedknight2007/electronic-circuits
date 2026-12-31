@@ -14,6 +14,8 @@ import 'package:flutter/services.dart' show AssetBundle, ByteData, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'helpers/workspace_actions.dart';
+
 class _FixtureAssetBundle extends AssetBundle {
   _FixtureAssetBundle(this._fixtures);
 
@@ -35,12 +37,10 @@ class _FixtureAssetBundle extends AssetBundle {
   Future<T> loadStructuredData<T>(
     String key,
     Future<T> Function(String value) parser,
-  ) =>
-      rootBundle.loadStructuredData(key, parser);
+  ) => rootBundle.loadStructuredData(key, parser);
 }
 
-bool _containsPersian(String text) =>
-    RegExp(r'[\u0600-\u06FF]').hasMatch(text);
+bool _containsPersian(String text) => RegExp(r'[\u0600-\u06FF]').hasMatch(text);
 
 Widget _wrapWithApp(Widget child, AssetBundle bundle) {
   final colorScheme = ColorScheme.fromSeed(
@@ -72,38 +72,40 @@ void main() {
     fixtureBundle = _FixtureAssetBundle(fixtureContents);
   });
   group('Persian warning descriptions', () {
-    test('covers all 11 VisionWarningCode values with distinct Persian text',
-        () {
-      expect(VisionWarningCode.values.length, equals(11));
+    test(
+      'covers all 11 VisionWarningCode values with distinct Persian text',
+      () {
+        expect(VisionWarningCode.values.length, equals(11));
 
-      final seenTitles = <String>{};
-      for (final code in VisionWarningCode.values) {
-        final warning = VisionWarning(
-          code: code,
-          partIds: const ['V1'],
-          box: PixelBox(10, 20, 30, 40),
-        );
-        final title = visionWarningTitle(code);
-        final desc = describeVisionWarning(warning);
+        final seenTitles = <String>{};
+        for (final code in VisionWarningCode.values) {
+          final warning = VisionWarning(
+            code: code,
+            partIds: const ['V1'],
+            box: PixelBox(10, 20, 30, 40),
+          );
+          final title = visionWarningTitle(code);
+          final desc = describeVisionWarning(warning);
 
-        expect(title.trim(), isNotEmpty, reason: '$code missing title');
-        expect(_containsPersian(title), isTrue, reason: '$code not Persian');
-        expect(
-          seenTitles.add(title),
-          isTrue,
-          reason: '$code duplicates title "$title"',
-        );
-        expect(desc.title, equals(title));
-        expect(desc.message.trim(), isNotEmpty, reason: '$code missing msg');
-        expect(_containsPersian(desc.message), isTrue);
+          expect(title.trim(), isNotEmpty, reason: '$code missing title');
+          expect(_containsPersian(title), isTrue, reason: '$code not Persian');
+          expect(
+            seenTitles.add(title),
+            isTrue,
+            reason: '$code duplicates title "$title"',
+          );
+          expect(desc.title, equals(title));
+          expect(desc.message.trim(), isNotEmpty, reason: '$code missing msg');
+          expect(_containsPersian(desc.message), isTrue);
 
-        if (code == VisionWarningCode.danglingPin ||
-            code == VisionWarningCode.polarityUnknown ||
-            code == VisionWarningCode.controlKindUnknown) {
-          expect(desc.message, contains('V1'));
+          if (code == VisionWarningCode.danglingPin ||
+              code == VisionWarningCode.polarityUnknown ||
+              code == VisionWarningCode.controlKindUnknown) {
+            expect(desc.message, contains('V1'));
+          }
         }
-      }
-    });
+      },
+    );
   });
 
   group('Bundled VisionInput fixtures', () {
@@ -133,8 +135,9 @@ void main() {
       }
     });
 
-    testWidgets('all 5 fixtures open cleanly on a narrow mobile viewport',
-        (tester) async {
+    testWidgets('all 5 fixtures open cleanly on a narrow mobile viewport', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(360, 740);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -176,8 +179,9 @@ void main() {
   });
 
   group('Warning selection and in-place draft fixes', () {
-    testWidgets('tapping warnings selects part or highlights warning box',
-        (tester) async {
+    testWidgets('tapping warnings selects part or highlights warning box', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -264,149 +268,153 @@ void main() {
     });
 
     testWidgets(
-        'flip & confirm polarity update draft without mutating VisionResult warnings',
-        (tester) async {
-      tester.view.physicalSize = const Size(1280, 820);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      'flip & confirm polarity update draft without mutating VisionResult warnings',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        _wrapWithApp(
-          const VisionReviewScreen(initialFixtureId: 'polarity_unknown'),
-          fixtureBundle,
-        ),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          _wrapWithApp(
+            const VisionReviewScreen(initialFixtureId: 'polarity_unknown'),
+            fixtureBundle,
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // Select V1 by tapping the polarity warning.
-      await tester.tap(find.text('قطبیت منبع نامشخص است'));
-      await tester.pumpAndSettle();
+        // Select V1 by tapping the polarity warning.
+        await tester.tap(find.text('قطبیت منبع نامشخص است'));
+        await tester.pumpAndSettle();
 
-      final beforePins = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic
-          .parts
-          .firstWhere((p) => p.id == 'V1')
-          .pins;
+        final beforePins = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic
+            .parts
+            .firstWhere((p) => p.id == 'V1')
+            .pins;
 
-      // Flip polarity swaps pins [a, b] -> [b, a] without clearing polarityUnknown.
-      await tester.tap(find.text('وارونه‌سازی قطبیت'));
-      await tester.pumpAndSettle();
+        // Flip polarity swaps pins [a, b] -> [b, a] without clearing polarityUnknown.
+        await tester.tap(find.text('وارونه‌سازی قطبیت'));
+        await tester.pumpAndSettle();
 
-      final afterPins = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic
-          .parts
-          .firstWhere((p) => p.id == 'V1')
-          .pins;
-      expect(afterPins, equals([beforePins[1], beforePins[0]]));
-      expect(find.text('قطبیت تاییدنشده:'), findsOneWidget);
+        final afterPins = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic
+            .parts
+            .firstWhere((p) => p.id == 'V1')
+            .pins;
+        expect(afterPins, equals([beforePins[1], beforePins[0]]));
+        expect(find.text('قطبیت تاییدنشده:'), findsOneWidget);
 
-      // Confirm polarity clears unresolved polarity from live draft checks.
-      await tester.tap(find.text('تایید قطبیت'));
-      await tester.pumpAndSettle();
+        // Confirm polarity clears unresolved polarity from live draft checks.
+        await tester.tap(find.text('تایید قطبیت'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('قطبیت تاییدنشده:'), findsNothing);
-      // Original VisionResult warning stays in the separate warnings card.
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('vision_result_warnings_card')),
-          matching: find.text('قطبیت منبع نامشخص است'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('برطرف شد'), findsOneWidget);
-    });
+        expect(find.text('قطبیت تاییدنشده:'), findsNothing);
+        // Original VisionResult warning stays in the separate warnings card.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('vision_result_warnings_card')),
+            matching: find.text('قطبیت منبع نامشخص است'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('برطرف شد'), findsOneWidget);
+      },
+    );
 
     testWidgets(
-        'edit value & control kind (VCVS -> CCVS) updates live checks; cascade delete removes dependent',
-        (tester) async {
-      tester.view.physicalSize = const Size(1280, 820);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      'edit value & control kind (VCVS -> CCVS) updates live checks; cascade delete removes dependent',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        _wrapWithApp(
-          const VisionReviewScreen(initialFixtureId: 'dependent_source'),
-          fixtureBundle,
-        ),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          _wrapWithApp(
+            const VisionReviewScreen(initialFixtureId: 'dependent_source'),
+            fixtureBundle,
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // E1 initially appears in missing controls card.
-      final draftChecksCard = find.byKey(const Key('vision_draft_checks_card'));
-      expect(
-        find.descendant(
+        // E1 initially appears in missing controls card.
+        final draftChecksCard = find.byKey(
+          const Key('vision_draft_checks_card'),
+        );
+        expect(
+          find.descendant(
+            of: draftChecksCard,
+            matching: find.text('کنترل‌های ناقص:'),
+          ),
+          findsOneWidget,
+        );
+
+        // Tap controlKindUnknown warning to select E1, then open inspector dialog.
+        await tester.tap(find.text('نوع کنترل منبع وابسته نامشخص است'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ویرایش مقدار / کنترل'));
+        await tester.pumpAndSettle();
+
+        // Enter gain = 3 and switch from VCVS -> CCVS controlled by R1.
+        await tester.enterText(find.byType(TextField).first, '3');
+        await tester.tap(find.text('کنترل جریان (I)'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('R1').last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.widgetWithText(FilledButton, 'اعمال تغییرات'));
+        await tester.pumpAndSettle();
+
+        final e1 = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic
+            .parts
+            .firstWhere((p) => p.id == 'E1');
+        expect(e1.type, equals(core.PartType.ccvs));
+        expect(e1.value, equals(3.0));
+        expect(e1.control?.current, equals('R1'));
+
+        // Live draft checks recomputed immediately.
+        expect(
+          find.descendant(
+            of: draftChecksCard,
+            matching: find.textContaining('همه کنترل‌ها مشخص شده‌اند'),
+          ),
+          findsOneWidget,
+        );
+
+        // Now delete R1 (referenced by E1) -> cascade confirmation removes both.
+        final r1Chip = find.descendant(
           of: draftChecksCard,
-          matching: find.text('کنترل‌های ناقص:'),
-        ),
-        findsOneWidget,
-      );
+          matching: find.widgetWithText(ActionChip, 'R1'),
+        );
+        await tester.tap(r1Chip);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, 'انصراف'));
+        await tester.pumpAndSettle();
 
-      // Tap controlKindUnknown warning to select E1, then open inspector dialog.
-      await tester.tap(find.text('نوع کنترل منبع وابسته نامشخص است'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('ویرایش مقدار / کنترل'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(OutlinedButton, 'حذف'));
+        await tester.pumpAndSettle();
+        expect(find.text('تایید حذف المان وابسته‌دار'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'حذف موارد مرتبط'));
+        await tester.pumpAndSettle();
 
-      // Enter gain = 3 and switch from VCVS -> CCVS controlled by R1.
-      await tester.enterText(find.byType(TextField).first, '3');
-      await tester.tap(find.text('کنترل جریان (I)'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('R1').last);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.widgetWithText(FilledButton, 'اعمال تغییرات'));
-      await tester.pumpAndSettle();
-
-      final e1 = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic
-          .parts
-          .firstWhere((p) => p.id == 'E1');
-      expect(e1.type, equals(core.PartType.ccvs));
-      expect(e1.value, equals(3.0));
-      expect(e1.control?.current, equals('R1'));
-
-      // Live draft checks recomputed immediately.
-      expect(
-        find.descendant(
-          of: draftChecksCard,
-          matching: find.textContaining('همه کنترل‌ها مشخص شده‌اند'),
-        ),
-        findsOneWidget,
-      );
-
-      // Now delete R1 (referenced by E1) -> cascade confirmation removes both.
-      final r1Chip = find.descendant(
-        of: draftChecksCard,
-        matching: find.widgetWithText(ActionChip, 'R1'),
-      );
-      await tester.tap(r1Chip);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'انصراف'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.widgetWithText(OutlinedButton, 'حذف'));
-      await tester.pumpAndSettle();
-      expect(find.text('تایید حذف المان وابسته‌دار'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'حذف موارد مرتبط'));
-      await tester.pumpAndSettle();
-
-      final idsAfterDelete = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic
-          .parts
-          .map((p) => p.id)
-          .toSet();
-      expect(idsAfterDelete.contains('R1'), isFalse);
-      expect(idsAfterDelete.contains('E1'), isFalse);
-    });
+        final idsAfterDelete = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic
+            .parts
+            .map((p) => p.id)
+            .toSet();
+        expect(idsAfterDelete.contains('R1'), isFalse);
+        expect(idsAfterDelete.contains('E1'), isFalse);
+      },
+    );
 
     testWidgets('add ground updates live draft ground status', (tester) async {
       tester.view.physicalSize = const Size(1280, 820);
@@ -440,102 +448,101 @@ void main() {
   });
 
   group('Workspace integration: apply, single undo, cancel, mobile entry', () {
-    testWidgets('cancel leaves editor unchanged; apply replaces in one undo step',
-        (tester) async {
-      tester.view.physicalSize = const Size(1280, 820);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'cancel leaves editor unchanged; apply replaces in one undo step',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        DefaultAssetBundle(
-          bundle: fixtureBundle,
-          child: CircuitApp(libraryStore: InMemoryCircuitLibraryStore()),
-        ),
-      );
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          DefaultAssetBundle(
+            bundle: fixtureBundle,
+            child: CircuitApp(libraryStore: InMemoryCircuitLibraryStore()),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      final originalSchematic = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic;
+        final originalSchematic = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic;
 
-      // Open Vision Review via experimental chooser and cancel -> no mutation.
-      await tester.tap(find.byTooltip('اسکن مدار (آزمایشی)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('بازبینی بینایی (V2a)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'بدون زمین'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, 'انصراف'));
-      await tester.pumpAndSettle();
+        // Open Vision Review via experimental chooser in drawer and cancel -> no mutation.
+        await openVisionScanFromDrawer(tester);
+        await tester.tap(find.text('بازبینی بینایی (V2a)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ChoiceChip, 'بدون زمین'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(OutlinedButton, 'انصراف'));
+        await tester.pumpAndSettle();
 
-      final afterCancel = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic;
-      expect(afterCancel, equals(originalSchematic));
+        final afterCancel = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic;
+        expect(afterCancel, equals(originalSchematic));
 
-      // Open Vision Review again, switch to no_ground (unresolved items), apply.
-      await tester.tap(find.byTooltip('اسکن مدار (آزمایشی)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('بازبینی بینایی (V2a)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'بدون زمین'));
-      await tester.pumpAndSettle();
+        // Open Vision Review again, switch to no_ground (unresolved items), apply.
+        await openVisionScanFromDrawer(tester);
+        await tester.tap(find.text('بازبینی بینایی (V2a)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ChoiceChip, 'بدون زمین'));
+        await tester.pumpAndSettle();
 
-      // Capture draft schematic before applying.
-      final draftToApply = tester
-          .widget<SchematicCanvas>(
-            find.descendant(
-              of: find.byType(VisionReviewScreen),
-              matching: find.byType(SchematicCanvas),
-            ),
-          )
-          .schematic;
+        // Capture draft schematic before applying.
+        final draftToApply = tester
+            .widget<SchematicCanvas>(
+              find.descendant(
+                of: find.byType(VisionReviewScreen),
+                matching: find.byType(SchematicCanvas),
+              ),
+            )
+            .schematic;
 
-      await tester.tap(find.widgetWithText(FilledButton, 'اعمال به مدار'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'اعمال به مدار'));
+        await tester.pumpAndSettle();
 
-      // Confirmation dialog mentions unresolved items and allows cancel.
-      expect(find.text('تایید اعمال به مدار'), findsOneWidget);
-      expect(
-        find.textContaining('موارد حل‌نشده در پیش‌نویس'),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.widgetWithText(TextButton, 'انصراف'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(VisionReviewScreen), findsOneWidget);
+        // Confirmation dialog mentions unresolved items and allows cancel.
+        expect(find.text('تایید اعمال به مدار'), findsOneWidget);
+        expect(
+          find.textContaining('موارد حل‌نشده در پیش‌نویس'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.widgetWithText(TextButton, 'انصراف'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(VisionReviewScreen), findsOneWidget);
 
-      // Apply for real.
-      await tester.tap(find.widgetWithText(FilledButton, 'اعمال به مدار'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'اعمال'));
-      await tester.pumpAndSettle();
+        // Apply for real.
+        await tester.tap(find.widgetWithText(FilledButton, 'اعمال به مدار'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'اعمال'));
+        await tester.pumpAndSettle();
 
-      expect(find.byType(VisionReviewScreen), findsNothing);
-      final afterApply = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic;
-      expect(afterApply, equals(draftToApply));
+        expect(find.byType(VisionReviewScreen), findsNothing);
+        final afterApply = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic;
+        expect(afterApply, equals(draftToApply));
 
-      // One undo step restores the exact original schematic.
-      await tester.tap(find.widgetWithText(OutlinedButton, 'ویرایش مدار'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('واگرد (Undo)'));
-      await tester.pumpAndSettle();
+        // One undo step restores the exact original schematic.
+        await tester.tap(find.byTooltip('واگرد (Undo)'));
+        await tester.pumpAndSettle();
 
-      final afterUndo = tester
-          .widget<SchematicCanvas>(find.byType(SchematicCanvas))
-          .schematic;
-      expect(afterUndo, equals(originalSchematic));
-    });
+        final afterUndo = tester
+            .widget<SchematicCanvas>(find.byType(SchematicCanvas))
+            .schematic;
+        expect(afterUndo, equals(originalSchematic));
+      },
+    );
 
-    testWidgets('mobile overflow menu opens Vision Review cleanly',
-        (tester) async {
+    testWidgets('mobile overflow menu opens Vision Review cleanly', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -549,10 +556,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('گزینه‌های بیشتر'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('اسکن مدار (آزمایشی)'));
-      await tester.pumpAndSettle();
+      await openVisionScanFromDrawer(tester);
       await tester.tap(find.text('بازبینی بینایی (V2a)'));
       await tester.pumpAndSettle();
 
@@ -560,8 +564,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('debug JSON import loads from pasted text and local file path',
-        (tester) async {
+    testWidgets('debug JSON import loads from pasted text and local file path', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);

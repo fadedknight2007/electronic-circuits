@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:circuit_vision/circuit_vision.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_tokens.dart';
 import '../utils/typography.dart';
 
 /// Displays the source image (or a blank canvas sized to `input.width x
@@ -33,6 +34,7 @@ class VisionSourceOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final aspectRatio = input.width / input.height;
 
     return Container(
@@ -79,8 +81,8 @@ class VisionSourceOverlay extends StatelessWidget {
                                   fit: BoxFit.fill,
                                   errorBuilder: (_, _, _) =>
                                       _BlankSourceBackdrop(
-                                    colorScheme: colorScheme,
-                                  ),
+                                        colorScheme: colorScheme,
+                                      ),
                                 )
                               else
                                 _BlankSourceBackdrop(colorScheme: colorScheme),
@@ -93,6 +95,7 @@ class VisionSourceOverlay extends StatelessWidget {
                                   deletedPartIds: deletedPartIds,
                                   unresolvedPolarityIds: unresolvedPolarityIds,
                                   colorScheme: colorScheme,
+                                  tokens: tokens,
                                 ),
                               ),
                             ],
@@ -185,6 +188,7 @@ class _VisionOverlayPainter extends CustomPainter {
     required this.deletedPartIds,
     required this.unresolvedPolarityIds,
     required this.colorScheme,
+    required this.tokens,
   });
 
   final VisionInput input;
@@ -194,6 +198,7 @@ class _VisionOverlayPainter extends CustomPainter {
   final Set<String> deletedPartIds;
   final Set<String> unresolvedPolarityIds;
   final ColorScheme colorScheme;
+  final AppTokens tokens;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -230,8 +235,7 @@ class _VisionOverlayPainter extends CustomPainter {
     }
 
     // Detected junctions.
-    final jPaint = Paint()
-      ..color = const Color(0xFF0F766E).withValues(alpha: 0.7);
+    final jPaint = Paint()..color = tokens.success.withValues(alpha: 0.7);
     for (final j in input.junctions) {
       canvas.drawCircle(toLocal(j.point), 3.0, jPaint);
     }
@@ -254,11 +258,11 @@ class _VisionOverlayPainter extends CustomPainter {
         borderColor = colorScheme.primary;
         fillColor = colorScheme.primary.withValues(alpha: 0.16);
       } else if (isPolarityUnresolved) {
-        borderColor = const Color(0xFFD97706);
-        fillColor = const Color(0xFFFEF3C7).withValues(alpha: 0.25);
+        borderColor = tokens.warning;
+        fillColor = tokens.warningContainer.withValues(alpha: 0.25);
       } else {
-        borderColor = const Color(0xFF0F766E).withValues(alpha: 0.85);
-        fillColor = const Color(0xFFCCFBF1).withValues(alpha: 0.18);
+        borderColor = tokens.success.withValues(alpha: 0.85);
+        fillColor = tokens.success.withValues(alpha: 0.14);
       }
 
       canvas.drawRect(rect, Paint()..color = fillColor);
@@ -279,8 +283,8 @@ class _VisionOverlayPainter extends CustomPainter {
             color: isSelected
                 ? colorScheme.onPrimary
                 : isDeleted
-                    ? colorScheme.onSurfaceVariant
-                    : borderColor,
+                ? colorScheme.onSurfaceVariant
+                : borderColor,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -338,6 +342,7 @@ class _VisionOverlayPainter extends CustomPainter {
         oldDelegate.highlightedBox != highlightedBox ||
         oldDelegate.deletedPartIds != deletedPartIds ||
         oldDelegate.unresolvedPolarityIds != unresolvedPolarityIds ||
-        oldDelegate.colorScheme != colorScheme;
+        oldDelegate.colorScheme != colorScheme ||
+        oldDelegate.tokens != tokens;
   }
 }

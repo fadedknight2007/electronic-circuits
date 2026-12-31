@@ -2,6 +2,7 @@ import 'package:circuit_core/circuit_core.dart' as core;
 import 'package:material_ui/material_ui.dart';
 
 import '../state/circuit_analysis.dart';
+import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/typography.dart';
 import 'auxiliary_explain_sheet.dart';
@@ -33,8 +34,8 @@ class ResultsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasQueries = analysis.queryAnswers.isNotEmpty ||
-        analysis.queryErrorTitle != null;
+    final hasQueries =
+        analysis.queryAnswers.isNotEmpty || analysis.queryErrorTitle != null;
     final colorScheme = Theme.of(context).colorScheme;
     final netlist = analysis.netlist;
     final solution = analysis.solution;
@@ -42,7 +43,8 @@ class ResultsPanel extends StatelessWidget {
         ? (solution.nodeVoltages.keys.toList()..sort(_compareNodeNames))
         : const <String>[];
 
-    final showSecondaryMissingControl = analysis.missingValueIds.isNotEmpty &&
+    final showSecondaryMissingControl =
+        analysis.missingValueIds.isNotEmpty &&
         analysis.missingControlIds.isNotEmpty;
     if (!analysis.isValid &&
         !hasQueries &&
@@ -86,7 +88,8 @@ class ResultsPanel extends StatelessWidget {
             (onOpenWhatIf != null || whatIfDisabledReason != null)) ...[
           _WhatIfEntryCard(
             onPressed: null,
-            disabledReason: whatIfDisabledReason ??
+            disabledReason:
+                whatIfDisabledReason ??
                 analysis.errorTitle ??
                 'مدار پایه قابل حل نیست.',
           ),
@@ -100,9 +103,8 @@ class ResultsPanel extends StatelessWidget {
                   hasQueries
                       ? 'پاسخ پرسش‌ها و معادل تونن/نورتون'
                       : 'پرسش‌های مدار',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               if (onManageQueries != null)
@@ -167,9 +169,8 @@ class ResultsPanel extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             'ولتاژ گره‌ها',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -189,9 +190,8 @@ class ResultsPanel extends StatelessWidget {
           const SizedBox(height: 18),
           Text(
             'جریان و توان شاخه‌ها',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           Card(
@@ -229,16 +229,16 @@ class ResultsPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'قرارداد علامت غیرفعال: توان مثبت یعنی مصرف‌کننده و توان منفی یعنی تولیدکننده توان.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant),
           ),
           if (onOpenWhatIf != null || whatIfDisabledReason != null) ...[
             const SizedBox(height: 14),
             _WhatIfEntryCard(
               onPressed: onOpenWhatIf,
-              disabledReason:
-                  onOpenWhatIf == null ? whatIfDisabledReason : null,
+              disabledReason: onOpenWhatIf == null
+                  ? whatIfDisabledReason
+                  : null,
             ),
           ],
         ],
@@ -252,6 +252,7 @@ class ResultsPanel extends StatelessWidget {
     core.Solution solution,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final current = solution.elementCurrents[element.id] ?? 0.0;
     final power = cleanZero(solution.elementPowers[element.id] ?? 0.0);
     final isSelected = element.id == selectedPartId;
@@ -263,10 +264,10 @@ class ResultsPanel extends StatelessWidget {
       statusColor = colorScheme.onSurfaceVariant;
     } else if (power > 0) {
       statusLabel = 'مصرف‌کننده';
-      statusColor = const Color(0xFFB45309);
+      statusColor = tokens.warning;
     } else {
       statusLabel = 'تولیدکننده';
-      statusColor = const Color(0xFF047857);
+      statusColor = tokens.success;
     }
 
     return DataRow(
@@ -309,11 +310,11 @@ class ResultsPanel extends StatelessWidget {
                   ),
                 ),
                 if (isNegativeCurrent(current))
-                  const Text(
+                  Text(
                     kNegativeCurrentNote,
                     style: TextStyle(
                       fontSize: 10,
-                      color: Color(0xFFB45309),
+                      color: tokens.warning,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -416,16 +417,16 @@ class _QueryAnswerCard extends StatelessWidget {
           ],
           negativeCurrentNote:
               result.isc != null && isNegativeCurrent(result.isc!)
-                  ? 'جهت واقعی Isc خلاف پیکان مرجع'
-                  : null,
+              ? 'جهت واقعی Isc خلاف پیکان مرجع'
+              : null,
         );
       case core.NortonAnswer(
-          :final port,
-          :final exclude,
-          :final isc,
-          :final rth,
-          :final result,
-        ):
+        :final port,
+        :final exclude,
+        :final isc,
+        :final rth,
+        :final result,
+      ):
         return _equivalentCard(
           context,
           title: 'معادل نورتون (Norton)',
@@ -453,6 +454,7 @@ class _QueryAnswerCard extends StatelessWidget {
     required Color border,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
@@ -506,19 +508,15 @@ class _QueryAnswerCard extends StatelessWidget {
             const SizedBox(height: 5),
             Row(
               children: [
-                const Icon(
-                  Icons.swap_horiz_rounded,
-                  size: 14,
-                  color: Color(0xFFB45309),
-                ),
+                Icon(Icons.swap_horiz_rounded, size: 14, color: tokens.warning),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     note,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFB45309),
+                      color: tokens.warning,
                     ),
                   ),
                 ),
@@ -540,14 +538,13 @@ class _QueryAnswerCard extends StatelessWidget {
     String? negativeCurrentNote,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: colorScheme.tertiaryContainer.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colorScheme.tertiary.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: colorScheme.tertiary.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -650,19 +647,15 @@ class _QueryAnswerCard extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Icon(
-                  Icons.swap_horiz_rounded,
-                  size: 14,
-                  color: Color(0xFFB45309),
-                ),
+                Icon(Icons.swap_horiz_rounded, size: 14, color: tokens.warning),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     negativeCurrentNote,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFB45309),
+                      color: tokens.warning,
                     ),
                   ),
                 ),
@@ -822,10 +815,7 @@ class _NodeVoltageChip extends StatelessWidget {
 }
 
 class _WhatIfEntryCard extends StatelessWidget {
-  const _WhatIfEntryCard({
-    required this.onPressed,
-    this.disabledReason,
-  });
+  const _WhatIfEntryCard({required this.onPressed, this.disabledReason});
 
   final VoidCallback? onPressed;
   final String? disabledReason;
@@ -893,10 +883,7 @@ class _WhatIfEntryCard extends StatelessWidget {
             const SizedBox(height: 5),
             Text(
               'غیرفعال: $disabledReason',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: colorScheme.error,
-              ),
+              style: TextStyle(fontSize: 11.5, color: colorScheme.error),
             ),
           ],
         ],
@@ -912,10 +899,11 @@ class _PowerBalanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
     final balanced = analysis.isPowerBalanced;
     final netlist = analysis.netlist!;
     final sol = analysis.solution!;
-    final color = balanced ? const Color(0xFF047857) : const Color(0xFFB45309);
+    final color = balanced ? tokens.success : tokens.warning;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),

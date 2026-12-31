@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_tokens.dart';
 import '../utils/typography.dart';
 
 class ErrorBanner extends StatelessWidget {
@@ -21,16 +22,15 @@ class ErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    const warningColor = Color(0xFFB45309);
+    final tokens = AppTokens.of(context);
+    final warningColor = tokens.warning;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: colorScheme.errorContainer.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colorScheme.error.withValues(alpha: 0.45),
-        ),
+        border: Border.all(color: colorScheme.error.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -125,7 +125,7 @@ class ErrorBanner extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
+                        color: tokens.warningContainer,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: warningColor.withValues(alpha: 0.45),

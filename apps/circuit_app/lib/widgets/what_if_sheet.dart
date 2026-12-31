@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/circuit_analysis.dart';
 import '../state/what_if.dart';
+import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/typography.dart';
 import 'error_banner.dart';
@@ -85,9 +86,7 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
       for (final part in widget.baselineSchematic.parts)
         if (part.type != core.PartType.gnd && part.value != null) part,
     ];
-    _baselineValues = {
-      for (final part in _editableParts) part.id: part.value!,
-    };
+    _baselineValues = {for (final part in _editableParts) part.id: part.value!};
     _values = Map<String, double>.from(_baselineValues);
     _fieldErrors = {};
     _controllers = {
@@ -327,8 +326,8 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
                       _hasValidationErrors
                           ? 'مقدار نامعتبر وجود دارد؛ آخرین نتیجه معتبر نمایش داده می‌شود.'
                           : _hasChanges
-                              ? 'تغییرات فقط در پیش‌نمایش هستند و مدار اصلی تغییر نکرده است.'
-                              : 'برای مشاهده اثر تغییرات، مقدار یکی از المان‌ها را تغییر دهید.',
+                          ? 'تغییرات فقط در پیش‌نمایش هستند و مدار اصلی تغییر نکرده است.'
+                          : 'برای مشاهده اثر تغییرات، مقدار یکی از المان‌ها را تغییر دهید.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: _hasValidationErrors
@@ -367,8 +366,7 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
     final unit = formatPartUnit(part.type);
     final sliderAvailable = canUseWhatIfSlider(baseVal);
     final sliderExp = whatIfSliderFromValue(baseVal, currentVal);
-    final isPartChanged =
-        (currentVal - baseVal).abs() >= kWhatIfZeroEpsilon;
+    final isPartChanged = (currentVal - baseVal).abs() >= kWhatIfZeroEpsilon;
 
     final modifiedParts = [
       for (final p in _editableParts)
@@ -382,9 +380,8 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
       children: [
         Text(
           'انتخاب المان برای تغییر مقدار',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -422,11 +419,7 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
                             .abs() >=
                         kWhatIfZeroEpsilon) ...[
                       const SizedBox(width: 4),
-                      Icon(
-                        Icons.circle,
-                        size: 8,
-                        color: colorScheme.tertiary,
-                      ),
+                      Icon(Icons.circle, size: 8, color: colorScheme.tertiary),
                     ],
                   ],
                 ),
@@ -443,8 +436,8 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
               color: fieldError != null
                   ? colorScheme.error.withValues(alpha: 0.6)
                   : isPartChanged
-                      ? colorScheme.primary.withValues(alpha: 0.45)
-                      : colorScheme.outlineVariant,
+                  ? colorScheme.primary.withValues(alpha: 0.45)
+                  : colorScheme.outlineVariant,
             ),
           ),
           child: Column(
@@ -468,7 +461,10 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
-                      child: const Text('بازگردانی', style: TextStyle(fontSize: 11.5)),
+                      child: const Text(
+                        'بازگردانی',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
                     ),
                 ],
               ),
@@ -624,6 +620,7 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
 
   Widget _buildComparisonBody(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
 
     // If all inputs are valid but the modified circuit cannot be solved (e.g.,
     // singular matrix due to dependent source gain), show Persian ErrorBanner.
@@ -651,27 +648,25 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFFFEF3C7),
+              color: tokens.warningContainer,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: const Color(0xFFB45309).withValues(alpha: 0.4),
-              ),
+              border: Border.all(color: tokens.warning.withValues(alpha: 0.4)),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 Icon(
                   Icons.info_outline_rounded,
                   size: 16,
-                  color: Color(0xFFB45309),
+                  color: tokens.warning,
                 ),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'یکی از ورودی‌ها نامعتبر است؛ آخرین نتیجه معتبر نمایش داده می‌شود.',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFB45309),
+                      color: tokens.warning,
                     ),
                   ),
                 ),
@@ -680,23 +675,23 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
           ),
           const SizedBox(height: 10),
         ],
-        if (comparison.queries.isNotEmpty || comparison.queryErrorTitle != null)
-          ...[
-            _SectionTitle(title: 'پاسخ پرسش‌ها (قبل و بعد)'),
-            const SizedBox(height: 6),
-            if (comparison.queryErrorTitle != null)
-              ErrorBanner(
-                title: comparison.queryErrorTitle!,
-                message: comparison.queryErrorMessage ?? '',
-                involvedIds: comparison.queryErrorIds,
-              )
-            else
-              for (final qc in comparison.queries) ...[
-                _QueryComparisonCard(comparison: qc),
-                const SizedBox(height: 8),
-              ],
-            const SizedBox(height: 10),
-          ],
+        if (comparison.queries.isNotEmpty ||
+            comparison.queryErrorTitle != null) ...[
+          _SectionTitle(title: 'پاسخ پرسش‌ها (قبل و بعد)'),
+          const SizedBox(height: 6),
+          if (comparison.queryErrorTitle != null)
+            ErrorBanner(
+              title: comparison.queryErrorTitle!,
+              message: comparison.queryErrorMessage ?? '',
+              involvedIds: comparison.queryErrorIds,
+            )
+          else
+            for (final qc in comparison.queries) ...[
+              _QueryComparisonCard(comparison: qc),
+              const SizedBox(height: 8),
+            ],
+          const SizedBox(height: 10),
+        ],
         _SectionTitle(title: 'ولتاژ گره‌ها (V)'),
         const SizedBox(height: 6),
         Card(
@@ -729,7 +724,9 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
                   DataRow(
                     color: row.voltage.changed
                         ? WidgetStatePropertyAll(
-                            colorScheme.primaryContainer.withValues(alpha: 0.25),
+                            colorScheme.primaryContainer.withValues(
+                              alpha: 0.25,
+                            ),
                           )
                         : null,
                     cells: [
@@ -789,18 +786,14 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w700),
     );
   }
 }
 
 class _MetricText extends StatelessWidget {
-  const _MetricText({
-    required this.text,
-    this.highlight = false,
-  });
+  const _MetricText({required this.text, this.highlight = false});
 
   final String text;
   final bool highlight;
@@ -823,10 +816,7 @@ class _MetricText extends StatelessWidget {
 }
 
 class _DeltaCell extends StatelessWidget {
-  const _DeltaCell({
-    required this.delta,
-    required this.formatAbs,
-  });
+  const _DeltaCell({required this.delta, required this.formatAbs});
 
   final ValueDelta delta;
   final String Function(double) formatAbs;
@@ -849,21 +839,19 @@ class _DeltaCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     if (!delta.changed) {
       return Text(
         'بدون تغییر',
-        style: TextStyle(
-          fontSize: 11,
-          color: colorScheme.onSurfaceVariant,
-        ),
+        style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
       );
     }
     final d = delta.delta;
     final color = d == null
-        ? const Color(0xFFB45309)
+        ? tokens.warning
         : d > 0
-            ? const Color(0xFF047857)
-            : const Color(0xFFB45309);
+        ? tokens.success
+        : tokens.warning;
     final pctText = _formatPercent();
 
     return Wrap(
@@ -914,6 +902,7 @@ class _BranchComparisonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final afterCurrent = branch.current.after ?? 0.0;
     final showNegNote = isNegativeCurrent(afterCurrent);
 
@@ -953,18 +942,18 @@ class _BranchComparisonCard extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
+                    color: tokens.warningContainer,
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: const Color(0xFFB45309).withValues(alpha: 0.45),
+                      color: tokens.warning.withValues(alpha: 0.45),
                     ),
                   ),
-                  child: const Text(
+                  child: Text(
                     'تغییر جهت',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFFB45309),
+                      color: tokens.warning,
                     ),
                   ),
                 ),
@@ -984,21 +973,21 @@ class _BranchComparisonCard extends StatelessWidget {
           ),
           if (showNegNote) ...[
             const SizedBox(height: 5),
-            const Row(
+            Row(
               children: [
                 Icon(
                   Icons.swap_horiz_rounded,
                   size: 13.5,
-                  color: Color(0xFFB45309),
+                  color: tokens.warning,
                 ),
-                SizedBox(width: 4),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     kNegativeCurrentNote,
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFB45309),
+                      color: tokens.warning,
                     ),
                   ),
                 ),
@@ -1017,23 +1006,21 @@ class _QueryComparisonCard extends StatelessWidget {
   final QueryComparison comparison;
 
   String _titleFor(core.QueryAnswer ans) => switch (ans) {
-        core.VoltageAnswer(:final between) =>
-          'ولتاژ V(${between[0]}, ${between[1]})',
-        core.CurrentAnswer(:final element) => 'جریان I($element)',
-        core.PowerAnswer(:final element) => 'توان P($element)',
-        core.TheveninAnswer(:final port) =>
-          'معادل تونن (${port[0]}, ${port[1]})',
-        core.NortonAnswer(:final port) =>
-          'معادل نورتون (${port[0]}, ${port[1]})',
-      };
+    core.VoltageAnswer(:final between) =>
+      'ولتاژ V(${between[0]}, ${between[1]})',
+    core.CurrentAnswer(:final element) => 'جریان I($element)',
+    core.PowerAnswer(:final element) => 'توان P($element)',
+    core.TheveninAnswer(:final port) => 'معادل تونن (${port[0]}, ${port[1]})',
+    core.NortonAnswer(:final port) => 'معادل نورتون (${port[0]}, ${port[1]})',
+  };
 
   String Function(double) _formatterFor(String kind) => switch (kind) {
-        'V' => formatVoltage,
-        'I' => formatCurrent,
-        'P' => formatPower,
-        'R' => formatResistance,
-        _ => (v) => v.toString(),
-      };
+    'V' => formatVoltage,
+    'I' => formatCurrent,
+    'P' => formatPower,
+    'R' => formatResistance,
+    _ => (v) => v.toString(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1056,10 +1043,7 @@ class _QueryComparisonCard extends StatelessWidget {
         children: [
           Text(
             _titleFor(comparison.before),
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-            ),
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           for (final (label, kind, delta) in comparison.metrics) ...[
@@ -1112,7 +1096,9 @@ class _MetricComparisonRow extends StatelessWidget {
             style: engineeringTextStyle(
               fontSize: 11.5,
               fontWeight: delta.changed ? FontWeight.w700 : FontWeight.w500,
-              color: delta.changed ? colorScheme.primary : colorScheme.onSurface,
+              color: delta.changed
+                  ? colorScheme.primary
+                  : colorScheme.onSurface,
             ),
           ),
         ),

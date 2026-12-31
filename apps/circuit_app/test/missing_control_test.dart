@@ -14,6 +14,8 @@ import 'package:circuit_core/circuit_core.dart' as core;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'helpers/workspace_actions.dart';
+
 class _RecordingPaintCanvas implements ui.Canvas {
   _RecordingPaintCanvas(this._inner);
 
@@ -65,7 +67,9 @@ class _RecordingPaintCanvas implements ui.Canvas {
 void main() {
   group('MissingControl formatting and analysis', () {
     test('describeCircuitError maps MissingControl to Persian message', () {
-      final info = describeCircuitError(core.MissingControl(const ['E1', 'F1']));
+      final info = describeCircuitError(
+        core.MissingControl(const ['E1', 'F1']),
+      );
       expect(info.title.trim(), isNotEmpty);
       expect(info.message.trim(), isNotEmpty);
       expect(info.involvedIds, equals(['E1', 'F1']));
@@ -104,87 +108,89 @@ void main() {
       expect(result.missingControlIds, equals(['E1']));
     });
 
-    test('CircuitAnalysisResult exposes both missing lists when both are absent',
-        () {
-      final schematic = core.Schematic(
-        version: 2,
-        parts: [
-          core.SchematicPart(
-            id: 'R1',
-            type: core.PartType.r,
-            pins: const [core.GridPoint(0, 0), core.GridPoint(4, 0)],
-            value: null,
-          ),
-          core.SchematicPart(
-            id: 'E1',
-            type: core.PartType.vcvs,
-            pins: const [core.GridPoint(4, 0), core.GridPoint(4, 4)],
-            value: 2,
-          ),
-          core.SchematicPart(
-            id: 'H1',
-            type: core.PartType.ccvs,
-            pins: const [core.GridPoint(8, 0), core.GridPoint(8, 4)],
-            value: null,
-          ),
-          core.SchematicPart(
-            id: 'G1',
-            type: core.PartType.gnd,
-            pins: const [core.GridPoint(0, 4)],
-          ),
-        ],
-        wires: const [],
-      );
+    test(
+      'CircuitAnalysisResult exposes both missing lists when both are absent',
+      () {
+        final schematic = core.Schematic(
+          version: 2,
+          parts: [
+            core.SchematicPart(
+              id: 'R1',
+              type: core.PartType.r,
+              pins: const [core.GridPoint(0, 0), core.GridPoint(4, 0)],
+              value: null,
+            ),
+            core.SchematicPart(
+              id: 'E1',
+              type: core.PartType.vcvs,
+              pins: const [core.GridPoint(4, 0), core.GridPoint(4, 4)],
+              value: 2,
+            ),
+            core.SchematicPart(
+              id: 'H1',
+              type: core.PartType.ccvs,
+              pins: const [core.GridPoint(8, 0), core.GridPoint(8, 4)],
+              value: null,
+            ),
+            core.SchematicPart(
+              id: 'G1',
+              type: core.PartType.gnd,
+              pins: const [core.GridPoint(0, 4)],
+            ),
+          ],
+          wires: const [],
+        );
 
-      final result = CircuitAnalysisResult.analyze(schematic);
-      expect(result.isValid, isFalse);
-      expect(result.errorTitle, 'مقدار المان‌ها وارد نشده است');
-      expect(result.involvedIds, equals(['R1', 'H1']));
-      expect(result.missingValueIds, equals(['R1', 'H1']));
-      expect(result.missingControlIds, equals(['E1', 'H1']));
-    });
+        final result = CircuitAnalysisResult.analyze(schematic);
+        expect(result.isValid, isFalse);
+        expect(result.errorTitle, 'مقدار المان‌ها وارد نشده است');
+        expect(result.involvedIds, equals(['R1', 'H1']));
+        expect(result.missingValueIds, equals(['R1', 'H1']));
+        expect(result.missingControlIds, equals(['E1', 'H1']));
+      },
+    );
 
-    test('partTypeForControlKind preserves output kind across all combinations',
-        () {
-      expect(
-        partTypeForControlKind(core.PartType.vcvs, core.ControlKind.voltage),
-        core.PartType.vcvs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.vcvs, core.ControlKind.current),
-        core.PartType.ccvs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.ccvs, core.ControlKind.voltage),
-        core.PartType.vcvs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.ccvs, core.ControlKind.current),
-        core.PartType.ccvs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.vccs, core.ControlKind.voltage),
-        core.PartType.vccs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.vccs, core.ControlKind.current),
-        core.PartType.cccs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.cccs, core.ControlKind.voltage),
-        core.PartType.vccs,
-      );
-      expect(
-        partTypeForControlKind(core.PartType.cccs, core.ControlKind.current),
-        core.PartType.cccs,
-      );
-    });
+    test(
+      'partTypeForControlKind preserves output kind across all combinations',
+      () {
+        expect(
+          partTypeForControlKind(core.PartType.vcvs, core.ControlKind.voltage),
+          core.PartType.vcvs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.vcvs, core.ControlKind.current),
+          core.PartType.ccvs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.ccvs, core.ControlKind.voltage),
+          core.PartType.vcvs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.ccvs, core.ControlKind.current),
+          core.PartType.ccvs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.vccs, core.ControlKind.voltage),
+          core.PartType.vccs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.vccs, core.ControlKind.current),
+          core.PartType.cccs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.cccs, core.ControlKind.voltage),
+          core.PartType.vccs,
+        );
+        expect(
+          partTypeForControlKind(core.PartType.cccs, core.ControlKind.current),
+          core.PartType.cccs,
+        );
+      },
+    );
   });
 
   group('Cascade delete with null controls', () {
-    test(
-        'removePartCascade removes referenced dependents and keeps unrelated null-control parts',
-        () {
+    test('removePartCascade removes referenced dependents and keeps unrelated null-control parts', () {
       final schematic = core.Schematic(
         version: 2,
         parts: [
@@ -232,7 +238,10 @@ void main() {
 
       final impact = SchematicEditor.analyzeDeletion(schematic, 'R1');
       expect(impact.dependentPartIds, unorderedEquals(['E1', 'F_CHAIN']));
-      expect(impact.affectedQueries, equals([core.SchematicCurrentQuery('R1')]));
+      expect(
+        impact.affectedQueries,
+        equals([core.SchematicCurrentQuery('R1')]),
+      );
 
       final cleaned = SchematicEditor.removePartCascade(schematic, 'R1');
       expect(
@@ -246,71 +255,83 @@ void main() {
         cleaned,
         'G_UNSET',
       );
-      expect(afterRemoveUnset.parts.map((p) => p.id).toList(), equals(['GND1']));
+      expect(
+        afterRemoveUnset.parts.map((p) => p.id).toList(),
+        equals(['GND1']),
+      );
       expect(afterRemoveUnset.queries, isEmpty);
     });
   });
 
   group('Visual highlight and control picker widgets', () {
-    test('SchematicPainter highlights dependent source with control == null', () {
-      const amberStroke = 0xFFD97706;
-      const amberFill = 0xFFFEF3C7;
+    test(
+      'SchematicPainter highlights dependent source with control == null',
+      () {
+        const amberStroke = 0xFFD97706;
+        const amberFill = 0xFFFEF3C7;
 
-      List<int> recordColors(core.SchematicPart dep) {
-        final s = core.Schematic(
-          version: 2,
-          parts: [
-            core.SchematicPart(
-              id: 'V1',
-              type: core.PartType.v,
-              pins: const [core.GridPoint(0, 0), core.GridPoint(0, 4)],
-              value: 10,
+        List<int> recordColors(core.SchematicPart dep) {
+          final s = core.Schematic(
+            version: 2,
+            parts: [
+              core.SchematicPart(
+                id: 'V1',
+                type: core.PartType.v,
+                pins: const [core.GridPoint(0, 0), core.GridPoint(0, 4)],
+                value: 10,
+              ),
+              dep,
+            ],
+            wires: const [],
+          );
+          final geometry = GridGeometry.forSchematic(
+            s,
+            minCols: 10,
+            minRows: 6,
+          );
+          final painter = SchematicPainter(
+            schematic: s,
+            geometry: geometry,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF0F4C81),
             ),
-            dep,
-          ],
-          wires: const [],
-        );
-        final geometry = GridGeometry.forSchematic(s, minCols: 10, minRows: 6);
-        final painter = SchematicPainter(
-          schematic: s,
-          geometry: geometry,
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F4C81)),
-          showGrid: false,
-          showNodeBadges: false,
-        );
-        final recorder = ui.PictureRecorder();
-        final canvas = _RecordingPaintCanvas(ui.Canvas(recorder));
-        painter.paint(canvas, geometry.canvasSize);
-        recorder.endRecording().dispose();
-        return [...canvas.strokeColors, ...canvas.fillColors];
-      }
+            showGrid: false,
+            showNodeBadges: false,
+          );
+          final recorder = ui.PictureRecorder();
+          final canvas = _RecordingPaintCanvas(ui.Canvas(recorder));
+          painter.paint(canvas, geometry.canvasSize);
+          recorder.endRecording().dispose();
+          return [...canvas.strokeColors, ...canvas.fillColors];
+        }
 
-      final missingCtrl = recordColors(
-        core.SchematicPart(
-          id: 'E1',
-          type: core.PartType.vcvs,
-          pins: const [core.GridPoint(4, 0), core.GridPoint(4, 4)],
-          value: 2,
-        ),
-      );
-      final withCtrl = recordColors(
-        core.SchematicPart(
-          id: 'E1',
-          type: core.PartType.vcvs,
-          pins: const [core.GridPoint(4, 0), core.GridPoint(4, 4)],
-          value: 2,
-          control: core.SchematicControl.voltage([
-            core.PinRef(part: 'V1', pin: 'a'),
-            core.PinRef(part: 'V1', pin: 'b'),
-          ]),
-        ),
-      );
+        final missingCtrl = recordColors(
+          core.SchematicPart(
+            id: 'E1',
+            type: core.PartType.vcvs,
+            pins: const [core.GridPoint(4, 0), core.GridPoint(4, 4)],
+            value: 2,
+          ),
+        );
+        final withCtrl = recordColors(
+          core.SchematicPart(
+            id: 'E1',
+            type: core.PartType.vcvs,
+            pins: const [core.GridPoint(4, 0), core.GridPoint(4, 4)],
+            value: 2,
+            control: core.SchematicControl.voltage([
+              core.PinRef(part: 'V1', pin: 'a'),
+              core.PinRef(part: 'V1', pin: 'b'),
+            ]),
+          ),
+        );
 
-      expect(missingCtrl, contains(amberStroke));
-      expect(missingCtrl, contains(amberFill));
-      expect(withCtrl, isNot(contains(amberStroke)));
-      expect(withCtrl, isNot(contains(amberFill)));
-    });
+        expect(missingCtrl, contains(amberStroke));
+        expect(missingCtrl, contains(amberFill));
+        expect(withCtrl, isNot(contains(amberStroke)));
+        expect(withCtrl, isNot(contains(amberFill)));
+      },
+    );
 
     testWidgets(
       'control picker switches VCVS to CCVS and VCCS to CCCS in one undo step',
@@ -323,27 +344,22 @@ void main() {
         await tester.pumpWidget(const CircuitApp());
         await tester.pumpAndSettle();
 
-        // Load the VCVS dependent source preset.
-        final preset = sampleCircuits.firstWhere((p) => p.id == 'dependent_vcvs');
-        final presetChip = find.text(preset.title);
-        await tester.ensureVisible(presetChip);
-        await tester.pumpAndSettle();
-        await tester.tap(presetChip);
-        await tester.pumpAndSettle();
+        // Load the VCVS dependent source preset from drawer.
+        final preset = sampleCircuits.firstWhere(
+          (p) => p.id == 'dependent_vcvs',
+        );
+        await selectSampleFromDrawer(tester, preset.title);
 
         SchematicCanvas currentCanvas() =>
             tester.widget<SchematicCanvas>(find.byType(SchematicCanvas));
 
-        final originalE1 = currentCanvas()
-            .schematic
-            .parts
-            .firstWhere((p) => p.type == core.PartType.vcvs);
+        final originalE1 = currentCanvas().schematic.parts.firstWhere(
+          (p) => p.type == core.PartType.vcvs,
+        );
         expect(originalE1.control, isNotNull);
         expect(originalE1.control!.isVoltage, isTrue);
 
-        // Enter edit mode and select E1 from the ResultsPanel table.
-        await tester.tap(find.text('ویرایش مدار'));
-        await tester.pumpAndSettle();
+        // Select E1 from the ResultsPanel table.
         await tester.tap(find.text(originalE1.id).last);
         await tester.pumpAndSettle();
 
@@ -366,21 +382,22 @@ void main() {
         await tester.tap(find.text('اعمال تغییرات'));
         await tester.pumpAndSettle();
 
-        final afterEditE1 = currentCanvas()
-            .schematic
-            .parts
-            .firstWhere((p) => p.id == originalE1.id);
+        final afterEditE1 = currentCanvas().schematic.parts.firstWhere(
+          (p) => p.id == originalE1.id,
+        );
         expect(afterEditE1.type, core.PartType.ccvs);
-        expect(afterEditE1.control, equals(core.SchematicControl.current('R1')));
+        expect(
+          afterEditE1.control,
+          equals(core.SchematicControl.current('R1')),
+        );
 
         // A single Undo restores BOTH type (VCVS) and original voltage control.
         await tester.tap(find.byTooltip('واگرد (Undo)'));
         await tester.pumpAndSettle();
 
-        final afterUndoE1 = currentCanvas()
-            .schematic
-            .parts
-            .firstWhere((p) => p.id == originalE1.id);
+        final afterUndoE1 = currentCanvas().schematic.parts.firstWhere(
+          (p) => p.id == originalE1.id,
+        );
         expect(afterUndoE1.type, core.PartType.vcvs);
         expect(afterUndoE1.control, equals(originalE1.control));
       },
@@ -411,16 +428,15 @@ void main() {
         }
         ''';
 
-        await tester.tap(find.text('ویرایش مدار'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('ورود / خروج JSON'));
-        await tester.pumpAndSettle();
+        await openJsonFromDrawer(tester);
         await tester.enterText(find.byType(TextField), json);
         await tester.tap(find.text('بارگذاری JSON'));
         await tester.pumpAndSettle();
 
         // Both missing value and missing control IDs are displayed together.
-        final banner = tester.widget<ErrorBanner>(find.byType(ErrorBanner).first);
+        final banner = tester.widget<ErrorBanner>(
+          find.byType(ErrorBanner).first,
+        );
         expect(banner.involvedIds, equals(['R1']));
         expect(banner.secondaryIds, equals(['G1']));
 

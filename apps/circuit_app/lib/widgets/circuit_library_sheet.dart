@@ -2,14 +2,11 @@ import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/circuit_library_store.dart';
+import '../theme/app_tokens.dart';
 import '../utils/typography.dart';
 
 /// User choice when opening another circuit while unsaved changes exist.
-enum UnsavedChangesDecision {
-  cancel,
-  discardAndOpen,
-  saveAndOpen,
-}
+enum UnsavedChangesDecision { cancel, discardAndOpen, saveAndOpen }
 
 /// Formats a [DateTime] in compact LTR `YYYY-MM-DD HH:mm` local time.
 String formatLibraryTimestamp(DateTime dateTime) {
@@ -115,10 +112,7 @@ class _CircuitNameDialogState extends State<_CircuitNameDialog> {
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('لغو'),
           ),
-          FilledButton(
-            onPressed: _submit,
-            child: Text(widget.confirmLabel),
-          ),
+          FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
         ],
       ),
     );
@@ -165,8 +159,9 @@ Future<UnsavedChangesDecision> showUnsavedChangesDialog(
               child: const Text('لغو'),
             ),
             OutlinedButton(
-              onPressed: () => Navigator.of(context)
-                  .pop(UnsavedChangesDecision.discardAndOpen),
+              onPressed: () =>
+                  Navigator.of(context)
+                      .pop(UnsavedChangesDecision.discardAndOpen),
               child: const Text('باز کردن بدون ذخیره'),
             ),
             FilledButton(
@@ -286,10 +281,7 @@ Future<LoadedCircuit?> showCircuitLibrarySheet(
     showDragHandle: true,
     builder: (context) => Directionality(
       textDirection: TextDirection.rtl,
-      child: FractionallySizedBox(
-        heightFactor: 0.90,
-        child: child,
-      ),
+      child: FractionallySizedBox(heightFactor: 0.90, child: child),
     ),
   );
 }
@@ -565,6 +557,7 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final headerSubtitle = _activeName != null
         ? 'مدار فعال: $_activeName'
         : 'مدار فعلی: بدون عنوان';
@@ -573,12 +566,7 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            widget.isDialog ? 16 : 4,
-            12,
-            10,
-          ),
+          padding: EdgeInsets.fromLTRB(16, widget.isDialog ? 16 : 4, 12, 10),
           child: Row(
             children: [
               Icon(
@@ -614,9 +602,9 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
                         if (_hasUnsavedChanges)
                           _StatusBadge(
                             label: 'تغییرات ذخیره‌نشده',
-                            backgroundColor: const Color(0xFFFEF3C7),
-                            foregroundColor: const Color(0xFFB45309),
-                            borderColor: const Color(0xFFF59E0B),
+                            backgroundColor: tokens.warningContainer,
+                            foregroundColor: tokens.warning,
+                            borderColor: tokens.warning,
                           ),
                       ],
                     ),
@@ -699,27 +687,26 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _entries.isEmpty
-                  ? _buildEmptyState(colorScheme)
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                      itemCount: _entries.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final entry = _entries[index];
-                        final isActive =
-                            !entry.isCorrupt && entry.id == _activeId;
-                        return _LibraryEntryCard(
-                          entry: entry,
-                          isActive: isActive,
-                          hasUnsavedChanges: isActive && _hasUnsavedChanges,
-                          busy: _busy,
-                          onOpen: () => _openEntry(entry),
-                          onRename: () => _renameEntry(entry),
-                          onDuplicate: () => _duplicateEntry(entry),
-                          onDelete: () => _deleteEntry(entry),
-                        );
-                      },
-                    ),
+              ? _buildEmptyState(colorScheme)
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  itemCount: _entries.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final entry = _entries[index];
+                    final isActive = !entry.isCorrupt && entry.id == _activeId;
+                    return _LibraryEntryCard(
+                      entry: entry,
+                      isActive: isActive,
+                      hasUnsavedChanges: isActive && _hasUnsavedChanges,
+                      busy: _busy,
+                      onOpen: () => _openEntry(entry),
+                      onRename: () => _renameEntry(entry),
+                      onDuplicate: () => _duplicateEntry(entry),
+                      onDelete: () => _deleteEntry(entry),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -783,16 +770,17 @@ class _LibraryEntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final borderColor = entry.isCorrupt
         ? colorScheme.error.withValues(alpha: 0.6)
         : isActive
-            ? colorScheme.primary.withValues(alpha: 0.7)
-            : colorScheme.outlineVariant;
+        ? colorScheme.primary.withValues(alpha: 0.7)
+        : colorScheme.outlineVariant;
     final bgColor = entry.isCorrupt
         ? colorScheme.errorContainer.withValues(alpha: 0.25)
         : isActive
-            ? colorScheme.primaryContainer.withValues(alpha: 0.25)
-            : colorScheme.surface;
+        ? colorScheme.primaryContainer.withValues(alpha: 0.25)
+        : colorScheme.surface;
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -848,11 +836,11 @@ class _LibraryEntryCard extends StatelessWidget {
                             borderColor: colorScheme.primary,
                           ),
                         if (hasUnsavedChanges)
-                          const _StatusBadge(
+                          _StatusBadge(
                             label: 'تغییرات ذخیره‌نشده',
-                            backgroundColor: Color(0xFFFEF3C7),
-                            foregroundColor: Color(0xFFB45309),
-                            borderColor: Color(0xFFF59E0B),
+                            backgroundColor: tokens.warningContainer,
+                            foregroundColor: tokens.warning,
+                            borderColor: tokens.warning,
                           ),
                       ],
                     ),
@@ -940,19 +928,18 @@ class _LibraryEntryCard extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip: 'تغییر نام',
-                  icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 20),
-                  onPressed: busy ? null : onRename,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(40, 40),
+                  icon: const Icon(
+                    Icons.drive_file_rename_outline_rounded,
+                    size: 20,
                   ),
+                  onPressed: busy ? null : onRename,
+                  style: IconButton.styleFrom(minimumSize: const Size(40, 40)),
                 ),
                 IconButton(
                   tooltip: 'تکثیر',
                   icon: const Icon(Icons.copy_rounded, size: 19),
                   onPressed: busy ? null : onDuplicate,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(40, 40),
-                  ),
+                  style: IconButton.styleFrom(minimumSize: const Size(40, 40)),
                 ),
               ] else ...[
                 Directionality(
@@ -975,9 +962,7 @@ class _LibraryEntryCard extends StatelessWidget {
                   color: colorScheme.error,
                 ),
                 onPressed: busy ? null : onDelete,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(40, 40),
-                ),
+                style: IconButton.styleFrom(minimumSize: const Size(40, 40)),
               ),
             ],
           ),
@@ -988,10 +973,7 @@ class _LibraryEntryCard extends StatelessWidget {
 }
 
 class _MetaPair extends StatelessWidget {
-  const _MetaPair({
-    required this.label,
-    required this.value,
-  });
+  const _MetaPair({required this.label, required this.value});
 
   final String label;
   final String value;
@@ -1004,10 +986,7 @@ class _MetaPair extends StatelessWidget {
       children: [
         Text(
           '$label: ',
-          style: TextStyle(
-            fontSize: 11.5,
-            color: colorScheme.onSurfaceVariant,
-          ),
+          style: TextStyle(fontSize: 11.5, color: colorScheme.onSurfaceVariant),
         ),
         Directionality(
           textDirection: TextDirection.ltr,

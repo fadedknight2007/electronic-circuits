@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_tokens.dart';
 import '../utils/grid_geometry.dart';
 import 'schematic_painter.dart';
 
@@ -64,8 +65,10 @@ class SchematicCanvas extends StatefulWidget {
     this.showNodeBadges = true,
     this.showReferenceArrows = true,
     this.fitKey,
+    this.obscuredInsets = EdgeInsets.zero,
     this.onPartSelected,
     this.onNodeSelected,
+    this.onWireSelected,
     this.onGridTap,
     this.onWireCompleted,
     this.onDeleteAt,
@@ -83,17 +86,28 @@ class SchematicCanvas extends StatefulWidget {
   final bool editMode;
   final bool showNodeBadges;
   final bool showReferenceArrows;
+
   /// When this value changes (e.g. preset switch or JSON import), the viewport
   /// automatically re-fits the schematic to the available space.
   final Object? fitKey;
+
+  /// Insets overlaid by floating UI (e.g. dock or bottom sheet). Added to fit
+  /// padding without triggering re-fit on inset changes alone.
+  final EdgeInsets obscuredInsets;
   final ValueChanged<String?>? onPartSelected;
   final ValueChanged<String?>? onNodeSelected;
+  final ValueChanged<int>? onWireSelected;
   final ValueChanged<GridPoint>? onGridTap;
   final ValueChanged<List<GridPoint>>? onWireCompleted;
-  final void Function(Offset canvasPos, GridPoint gridPoint, SchematicPart? part, int? wireIndex)?
-      onDeleteAt;
+  final void Function(
+    Offset canvasPos,
+    GridPoint gridPoint,
+    SchematicPart? part,
+    int? wireIndex,
+  )?
+  onDeleteAt;
   final void Function(PartType type, GridPoint start, GridPoint end)?
-      onTwoPinPartPlaced;
+  onTwoPinPartPlaced;
 
   @override
   State<SchematicCanvas> createState() => _SchematicCanvasState();
@@ -133,21 +147,33 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     super.dispose();
   }
 
+  EdgeInsets get _effectiveFitPadding => _fitPadding + widget.obscuredInsets;
+
   double _computeFitScale(Size viewportSize, Rect contentBounds) {
-    final availW = math.max(1.0, viewportSize.width - _fitPadding.horizontal);
-    final availH = math.max(1.0, viewportSize.height - _fitPadding.vertical);
+    final padding = _effectiveFitPadding;
+    final availW = math.max(1.0, viewportSize.width - padding.horizontal);
+    final availH = math.max(1.0, viewportSize.height - padding.vertical);
     final contentW = math.max(1.0, contentBounds.width);
     final contentH = math.max(1.0, contentBounds.height);
     return math.min(1.0, math.min(availW / contentW, availH / contentH));
   }
 
   Matrix4 _computeFitTransform(Size viewportSize, Rect contentBounds) {
+    final padding = _effectiveFitPadding;
     final scale = _computeFitScale(viewportSize, contentBounds);
-    final tx = _fitPadding.left +
-        (viewportSize.width - _fitPadding.horizontal - contentBounds.width * scale) / 2 -
+    final tx =
+        padding.left +
+        (viewportSize.width -
+                padding.horizontal -
+                contentBounds.width * scale) /
+            2 -
         contentBounds.left * scale;
-    final ty = _fitPadding.top +
-        (viewportSize.height - _fitPadding.vertical - contentBounds.height * scale) / 2 -
+    final ty =
+        padding.top +
+        (viewportSize.height -
+                padding.vertical -
+                contentBounds.height * scale) /
+            2 -
         contentBounds.top * scale;
     return Matrix4.identity()
       ..setEntry(0, 0, scale)
@@ -231,10 +257,15 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
         return;
       }
       final wireIdx = _hitTestWire(pos, geometry);
-      if (wireIdx != null && widget.nodeOfPoint != null) {
-        final pt = widget.schematic.wires[wireIdx].first;
-        final node = widget.nodeOfPoint![pt];
-        widget.onNodeSelected?.call(node);
+      if (wireIdx != null) {
+        if (widget.nodeOfPoint != null) {
+          final pt = widget.schematic.wires[wireIdx].first;
+          final node = widget.nodeOfPoint![pt];
+          if (node != null) {
+            widget.onNodeSelected?.call(node);
+          }
+        }
+        widget.onWireSelected?.call(wireIdx);
         return;
       }
       widget.onPartSelected?.call(null);
@@ -283,6 +314,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
     final geometry = GridGeometry.forSchematic(
       widget.schematic,
       minCols: widget.editMode ? 14 : 12,
@@ -290,7 +322,8 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     );
     final canvasSize = geometry.canvasSize;
 
-    final draftWirePoints = (widget.editMode &&
+    final draftWirePoints =
+        (widget.editMode &&
             widget.activeTool == EditorTool.wire &&
             _draftStart != null &&
             _hoverPoint != null &&
@@ -324,6 +357,9 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       showNodeBadges: widget.showNodeBadges,
       showReferenceArrows: widget.showReferenceArrows,
       editMode: widget.editMode,
+      wireColor: tokens.wire,
+      incompleteColor: tokens.warning,
+      incompleteFill: tokens.warningContainer,
     );
 
     return Directionality(
@@ -331,21 +367,16 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colorScheme.surface,
-                border: Border.all(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-                ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+            child: ColoredBox(
+              color: colorScheme.surface,
+              child: ClipRect(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final viewportSize = Size(
                       constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
-                      constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
+                      constraints.maxHeight.isFinite
+                          ? constraints.maxHeight
+                          : 0,
                     );
                     final hasViewport =
                         viewportSize.width > 0 && viewportSize.height > 0;
@@ -370,14 +401,16 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
                       minScale: math.min(0.25, fitScale),
                       maxScale: 3.0,
                       child: MouseRegion(
-                        cursor: widget.editMode &&
+                        cursor:
+                            widget.editMode &&
                                 widget.activeTool != EditorTool.select
                             ? SystemMouseCursors.precise
                             : SystemMouseCursors.grab,
                         onHover: widget.editMode
                             ? (event) {
-                                final snapped =
-                                    geometry.snapToGrid(event.localPosition);
+                                final snapped = geometry.snapToGrid(
+                                  event.localPosition,
+                                );
                                 if (snapped != _hoverPoint) {
                                   setState(() => _hoverPoint = snapped);
                                 }
@@ -412,7 +445,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
                 icon: const Icon(Icons.fit_screen_rounded, size: 20),
                 onPressed: _resetZoom,
                 style: IconButton.styleFrom(
-                  minimumSize: const Size(44, 44),
+                  minimumSize: const Size(48, 48),
                   tapTargetSize: MaterialTapTargetSize.padded,
                 ),
               ),
@@ -420,7 +453,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
           ),
           if (widget.editMode && _draftStart != null)
             Positioned(
-              bottom: 12,
+              bottom: 12 + widget.obscuredInsets.bottom,
               left: 12,
               child: Directionality(
                 textDirection: TextDirection.rtl,

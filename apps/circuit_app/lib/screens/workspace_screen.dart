@@ -5,6 +5,7 @@ import '../data/sample_circuits.dart';
 import '../state/circuit_analysis.dart';
 import '../state/circuit_library_store.dart';
 import '../state/schematic_editor.dart';
+import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/typography.dart';
 import '../widgets/circuit_library_sheet.dart';
@@ -15,42 +16,63 @@ import '../widgets/json_io_dialog.dart';
 import '../widgets/part_inspector_dialog.dart';
 import '../widgets/query_manager_sheet.dart';
 import '../widgets/results_panel.dart';
+import '../widgets/results_sheet.dart';
 import '../widgets/schematic_canvas.dart';
+import '../widgets/selection_capsule.dart';
 import '../widgets/what_if_sheet.dart';
+import '../widgets/workspace_drawer.dart';
+import '../widgets/workspace_top_bar.dart';
 import 'vision_line_scan_screen.dart';
 import 'vision_review_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, this.libraryStore});
+  const WorkspaceScreen({
+    super.key,
+    this.libraryStore,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
+  });
 
   final CircuitLibraryStore? libraryStore;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  static const double _narrowDockSpace = 80.0;
+  static const double _wideDockSpace = 80.0;
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
   late final CircuitLibraryStore _libraryStore;
   late int _selectedPresetIndex;
   late Schematic _schematic;
   late Schematic _savedSnapshot;
   late CircuitAnalysisResult _analysis;
   final List<Schematic> _undoStack = [];
+  final List<Schematic> _redoStack = [];
 
   String? _activeCircuitId;
   String? _activeCircuitName;
 
-  bool _editMode = false;
   EditorTool _activeTool = EditorTool.select;
   bool _hasCustomEdits = false;
   bool _showNodeBadges = true;
   bool _showReferenceArrows = true;
 
   String? _selectedPartId;
+  int? _selectedWireIndex;
   int? _activeStepIndex;
   int _canvasFitVersion = 0;
   Set<String> _highlightedPartIds = const {};
   Set<String> _highlightedNodes = const {};
+
+  ResultsSheetSnap _sheetSnap = ResultsSheetSnap.collapsed;
+  double? _sheetHighlightObscuredBottom;
+  bool _showWideResultsPanel = true;
 
   bool get _hasUnsavedChanges => _schematic != _savedSnapshot;
 
@@ -64,6 +86,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _analysis = CircuitAnalysisResult.analyze(_schematic);
   }
 
+  void _pushUndoSnapshot(Schematic snapshot) {
+    _undoStack.add(snapshot);
+    if (_undoStack.length > 40) {
+      _undoStack.removeAt(0);
+    }
+  }
+
   void _applySchematic(
     Schematic next, {
     bool recordUndo = true,
@@ -71,14 +100,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }) {
     setState(() {
       if (recordUndo) {
-        _undoStack.add(_schematic);
-        if (_undoStack.length > 40) {
-          _undoStack.removeAt(0);
-        }
+        _pushUndoSnapshot(_schematic);
+        _redoStack.clear();
       }
       _schematic = next;
       _hasCustomEdits = true;
+      _selectedWireIndex = null;
       if (refitCanvas) {
+        _sheetHighlightObscuredBottom = null;
         _canvasFitVersion++;
       }
       _analysis = CircuitAnalysisResult.analyze(_schematic);
@@ -95,29 +124,55 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (_undoStack.isEmpty) return;
     final previous = _undoStack.removeLast();
     setState(() {
+      _redoStack.add(_schematic);
       _schematic = previous;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
     });
   }
 
-  void _selectPreset(int index) {
+  void _redo() {
+    if (_redoStack.isEmpty) return;
+    final next = _redoStack.removeLast();
+    setState(() {
+      _pushUndoSnapshot(_schematic);
+      _schematic = next;
+      _analysis = CircuitAnalysisResult.analyze(_schematic);
+      _clearHighlights();
+    });
+  }
+
+  Future<void> _selectPreset(int index) async {
+    if (_hasUnsavedChanges) {
+      final decision = await showUnsavedChangesDialog(
+        context,
+        activeCircuitName: _activeCircuitName,
+      );
+      if (!mounted || decision == UnsavedChangesDecision.cancel) return;
+      if (decision == UnsavedChangesDecision.saveAndOpen) {
+        final savedOk = await _quickSave();
+        if (!mounted || !savedOk) return;
+      }
+    }
+
     final preset = sampleCircuits[index];
     setState(() {
       _undoStack.clear();
+      _redoStack.clear();
       _selectedPresetIndex = index;
       _hasCustomEdits = false;
       _activeCircuitId = null;
       _activeCircuitName = null;
       _schematic = preset.schematic;
       _savedSnapshot = preset.schematic;
+      _sheetHighlightObscuredBottom = null;
       _canvasFitVersion++;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
     });
   }
 
-  Future<void> _quickSave() async {
+  Future<bool> _quickSave() async {
     try {
       final SavedCircuitEntry saved;
       if (_activeCircuitId != null && _activeCircuitName != null) {
@@ -132,21 +187,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           title: 'ذخیره با نام جدید',
           confirmLabel: 'ذخیره',
         );
-        if (!mounted || name == null) return;
-        saved = await _libraryStore.save(
-          name: name,
-          schematic: _schematic,
-        );
+        if (!mounted || name == null) return false;
+        saved = await _libraryStore.save(name: name, schematic: _schematic);
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _activeCircuitId = saved.id;
         _activeCircuitName = saved.name;
         _savedSnapshot = _schematic;
       });
       _showSnack('مدار «${saved.name}» ذخیره شد.');
+      return true;
     } catch (e) {
       _showSnack('ذخیره مدار انجام نشد: $e', isError: true);
+      return false;
     }
   }
 
@@ -182,11 +236,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!mounted || loaded == null) return;
     setState(() {
       _undoStack.clear();
+      _redoStack.clear();
       _schematic = loaded.schematic;
       _savedSnapshot = loaded.schematic;
       _activeCircuitId = loaded.entry.id;
       _activeCircuitName = loaded.entry.name;
       _hasCustomEdits = true;
+      _sheetHighlightObscuredBottom = null;
       _canvasFitVersion++;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
@@ -201,6 +257,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _clearHighlights() {
     _selectedPartId = null;
+    _selectedWireIndex = null;
     _activeStepIndex = null;
     _highlightedPartIds = const {};
     _highlightedNodes = const {};
@@ -208,11 +265,28 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
+    final width = MediaQuery.sizeOf(context).width;
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final isNarrow = width < 900;
+    final bottomMargin = isNarrow
+        ? ResultsSheet.headerHeight +
+              bottomSafe +
+              _narrowDockSpace +
+              AppSpacing.sm
+        : AppSpacing.lg;
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            bottomMargin,
+          ),
           backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
           duration: const Duration(seconds: 3),
         ),
@@ -227,9 +301,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return null;
   }
 
+  String? _nodeForWire(int? wireIndex) {
+    if (wireIndex == null ||
+        wireIndex < 0 ||
+        wireIndex >= _schematic.wires.length) {
+      return null;
+    }
+    final map = _analysis.conversion?.nodeOfPoint;
+    if (map == null) return null;
+    final wire = _schematic.wires[wireIndex];
+    if (wire.isEmpty) return null;
+    return map[wire.first];
+  }
+
   void _handlePartSelected(String? partId) {
     setState(() {
       _selectedPartId = partId;
+      _selectedWireIndex = null;
       _activeStepIndex = null;
       _highlightedPartIds = partId != null ? {partId} : const {};
       _highlightedNodes = const {};
@@ -239,9 +327,28 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _handleNodeSelected(String? node) {
     setState(() {
       _selectedPartId = null;
+      _selectedWireIndex = null;
       _activeStepIndex = null;
       _highlightedPartIds = const {};
       _highlightedNodes = node != null ? {node} : const {};
+    });
+  }
+
+  void _handleWireSelected(int wireIndex) {
+    setState(() {
+      _selectedPartId = null;
+      _selectedWireIndex = wireIndex;
+      _activeStepIndex = null;
+      _highlightedPartIds = const {};
+    });
+  }
+
+  void _dismissSelection() {
+    setState(() {
+      _selectedPartId = null;
+      _selectedWireIndex = null;
+      _highlightedPartIds = const {};
+      _highlightedNodes = const {};
     });
   }
 
@@ -249,6 +356,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     setState(() {
       _activeStepIndex = index;
       _selectedPartId = null;
+      _selectedWireIndex = null;
       if (step == null) {
         _highlightedPartIds = const {};
         _highlightedNodes = const {};
@@ -257,6 +365,37 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _highlightedNodes = step.nodes.toSet();
       }
     });
+  }
+
+  void _focusCanvasAboveHalfSheet(double halfHeight) {
+    setState(() {
+      if (_sheetSnap == ResultsSheetSnap.full) {
+        _sheetSnap = ResultsSheetSnap.half;
+      }
+      _sheetHighlightObscuredBottom = halfHeight;
+      _canvasFitVersion++;
+    });
+  }
+
+  void _handlePartSelectedFromSheet(String partId, double halfHeight) {
+    _handlePartSelected(partId);
+    _focusCanvasAboveHalfSheet(halfHeight);
+  }
+
+  void _handleNodeSelectedFromSheet(String node, double halfHeight) {
+    _handleNodeSelected(node);
+    _focusCanvasAboveHalfSheet(halfHeight);
+  }
+
+  void _handleStepSelectedFromSheet(
+    int? index,
+    ExplainStep? step,
+    double halfHeight,
+  ) {
+    _handleStepSelected(index, step);
+    if (step != null) {
+      _focusCanvasAboveHalfSheet(halfHeight);
+    }
   }
 
   void _handleGroundPlaced(GridPoint point) {
@@ -307,6 +446,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  void _deleteSelectedWire() {
+    final idx = _selectedWireIndex;
+    if (idx == null) return;
+    _applySchematic(SchematicEditor.removeWireAt(_schematic, idx));
+    _showSnack('سیم حذف شد.');
+  }
+
   Future<void> _deletePart(String partId) async {
     final impact = SchematicEditor.analyzeDeletion(_schematic, partId);
     if (!impact.hasReferences) {
@@ -324,7 +470,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             children: [
               Icon(Icons.warning_amber_rounded, size: 22),
               SizedBox(width: 8),
-              Text('تایید حذف المان وابسته‌دار', style: TextStyle(fontSize: 16)),
+              Text(
+                'تایید حذف المان وابسته‌دار',
+                style: TextStyle(fontSize: 16),
+              ),
             ],
           ),
           content: SizedBox(
@@ -341,7 +490,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   const SizedBox(height: 10),
                   const Text(
                     'منابع وابسته:',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Directionality(
@@ -352,7 +504,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       children: [
                         for (final id in impact.dependentPartIds)
                           Chip(
-                            label: Text(id, style: const TextStyle(fontSize: 12)),
+                            label: Text(
+                              id,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                             visualDensity: VisualDensity.compact,
                           ),
                       ],
@@ -363,7 +518,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   const SizedBox(height: 10),
                   const Text(
                     'پرسش‌های مدار:',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   for (final q in impact.affectedQueries)
@@ -446,9 +604,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> _openVisionReview() async {
     final imported = await Navigator.of(context).push<Schematic>(
-      MaterialPageRoute(
-        builder: (context) => const VisionReviewScreen(),
-      ),
+      MaterialPageRoute(builder: (context) => const VisionReviewScreen()),
     );
     if (!mounted || imported == null) return;
     _applySchematic(imported, recordUndo: true, refitCanvas: true);
@@ -457,9 +613,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> _openVisionLineScan() async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => const VisionLineScanScreen(),
-      ),
+      MaterialPageRoute(builder: (context) => const VisionLineScanScreen()),
     );
   }
 
@@ -585,6 +739,79 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  Future<void> _showErrorDetails({required bool isWide}) {
+    final showSecondaryMissingControl =
+        _analysis.missingValueIds.isNotEmpty &&
+        _analysis.missingControlIds.isNotEmpty;
+    final banner = ErrorBanner(
+      title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
+      message: _analysis.errorMessage ?? '',
+      involvedIds: _analysis.involvedIds,
+      secondaryLabel: showSecondaryMissingControl
+          ? 'منابع وابسته بدون مرجع کنترل:'
+          : null,
+      secondaryIds: showSecondaryMissingControl
+          ? _analysis.missingControlIds
+          : const [],
+    );
+
+    if (isWide) {
+      return showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            contentPadding: const EdgeInsets.all(AppSpacing.lg),
+            content: SizedBox(width: 420, child: banner),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('بستن'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.sheet),
+        ),
+      ),
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              banner,
+              const SizedBox(height: AppSpacing.md),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton.tonal(
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                  child: const Text('بستن'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   bool get _canOpenWhatIf =>
       _analysis.isValid &&
       _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
@@ -593,7 +820,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!_analysis.isValid) {
       return _analysis.errorTitle ?? 'مدار پایه قابل حل نیست.';
     }
-    if (!_schematic.parts.any((p) => p.type != PartType.gnd && p.value != null)) {
+    if (!_schematic.parts.any(
+      (p) => p.type != PartType.gnd && p.value != null,
+    )) {
       return 'هیچ المان عددی برای مقایسه وجود ندارد.';
     }
     return null;
@@ -617,865 +846,453 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     await showQueryManagerSheet(
       context,
       schematic: _schematic,
-      onAdd: (query) => _applySchematic(
-        SchematicEditor.addQuery(_schematic, query),
-      ),
+      onAdd: (query) =>
+          _applySchematic(SchematicEditor.addQuery(_schematic, query)),
       onUpdate: (index, query) => _applySchematic(
         SchematicEditor.updateQueryAt(_schematic, index, query),
       ),
-      onDelete: (index) => _applySchematic(
-        SchematicEditor.removeQueryAt(_schematic, index),
+      onDelete: (index) =>
+          _applySchematic(SchematicEditor.removeQueryAt(_schematic, index)),
+    );
+  }
+
+  Widget? _buildSelectionCapsule() {
+    final selectedPart = _findPart(_selectedPartId);
+    if (selectedPart != null) {
+      return SelectionCapsule.part(
+        part: selectedPart,
+        onEdit: () => _openPartInspector(selectedPart),
+        onSwap: selectedPart.type.pinCount == 2
+            ? () => _applySchematic(
+                SchematicEditor.swapPartPins(_schematic, selectedPart.id),
+              )
+            : null,
+        onDelete: () => _deletePart(selectedPart.id),
+        onDismiss: _dismissSelection,
+      );
+    }
+    if (_selectedWireIndex != null) {
+      return SelectionCapsule.wire(
+        wireIndex: _selectedWireIndex!,
+        nodeName: _nodeForWire(_selectedWireIndex),
+        groundNode: _analysis.netlist?.ground ?? '0',
+        onDelete: _deleteSelectedWire,
+        onDismiss: _dismissSelection,
+      );
+    }
+    return null;
+  }
+
+  Widget _buildCanvas({required EdgeInsets obscuredInsets}) {
+    return SchematicCanvas(
+      schematic: _schematic,
+      nodeOfPoint: _analysis.conversion?.nodeOfPoint,
+      solution: _analysis.solution,
+      selectedPartId: _selectedPartId,
+      highlightedPartIds: _highlightedPartIds,
+      highlightedNodes: _highlightedNodes,
+      errorIds: _analysis.involvedIds.toSet(),
+      activeTool: _activeTool,
+      editMode: _activeTool != EditorTool.select,
+      showNodeBadges: _showNodeBadges,
+      showReferenceArrows: _showReferenceArrows,
+      fitKey: _canvasFitVersion,
+      obscuredInsets: obscuredInsets,
+      onPartSelected: _handlePartSelected,
+      onNodeSelected: _handleNodeSelected,
+      onWireSelected: _handleWireSelected,
+      onGridTap: _handleGroundPlaced,
+      onWireCompleted: _handleWireCompleted,
+      onDeleteAt: _handleDeleteAt,
+      onTwoPinPartPlaced: _handleTwoPinPartPlaced,
+    );
+  }
+
+  Widget _buildWideInspectorPanel() {
+    final tokens = AppTokens.of(context);
+    return Container(
+      width: 400,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: BorderDirectional(
+          start: BorderSide(color: tokens.outline, width: 1),
+        ),
       ),
+      child: DefaultTabController(
+        length: 2,
+        child: Column(
+          children: [
+            Material(
+              color: tokens.surfaceAlt,
+              child: const TabBar(
+                tabs: [
+                  Tab(
+                    icon: Icon(Icons.table_chart_outlined, size: 18),
+                    text: 'نتایج عددی',
+                  ),
+                  Tab(
+                    icon: Icon(Icons.school_outlined, size: 18),
+                    text: 'حل تشریحی',
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  ResultsPanel(
+                    analysis: _analysis,
+                    queryCount: _schematic.queries.length,
+                    selectedPartId: _selectedPartId,
+                    highlightedNodes: _highlightedNodes,
+                    onPartTap: _handlePartSelected,
+                    onNodeTap: _handleNodeSelected,
+                    onManageQueries: _openQueryManager,
+                    onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+                    whatIfDisabledReason: _whatIfDisabledReason,
+                  ),
+                  ExplanationPanel(
+                    analysis: _analysis,
+                    activeStepIndex: _activeStepIndex,
+                    onStepSelected: _handleStepSelected,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWideLayout() {
+    final tokens = AppTokens.of(context);
+    final selectionCapsule = _buildSelectionCapsule();
+
+    final canvasStack = Stack(
+      children: [
+        Positioned.fill(
+          child: _buildCanvas(
+            obscuredInsets: const EdgeInsets.only(right: _wideDockSpace),
+          ),
+        ),
+        if (!_analysis.isValid)
+          Positioned(
+            top: AppSpacing.md,
+            left: 64,
+            right: 64,
+            child: Center(
+              child: _ErrorOverlayPill(
+                title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
+                onTap: () => _showErrorDetails(isWide: true),
+              ),
+            ),
+          ),
+        Positioned(
+          top: AppSpacing.sm,
+          left: AppSpacing.sm,
+          child: Material(
+            color: tokens.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              side: BorderSide(color: tokens.outline, width: 1),
+            ),
+            elevation: 1,
+            child: IconButton(
+              tooltip: 'نمایش/پنهان کردن نتایج',
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                fixedSize: const Size(48, 48),
+              ),
+              icon: Icon(
+                _showWideResultsPanel
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                size: 22,
+                color: tokens.ink,
+              ),
+              onPressed: () => setState(
+                () => _showWideResultsPanel = !_showWideResultsPanel,
+              ),
+            ),
+          ),
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: EditorToolbar(
+              activeTool: _activeTool,
+              direction: Axis.vertical,
+              useDialogForPalette: true,
+              onToolSelected: (tool) => setState(() => _activeTool = tool),
+            ),
+          ),
+        ),
+        Positioned(
+          left: AppSpacing.sm,
+          right: _wideDockSpace,
+          bottom: AppSpacing.md,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_activeTool != EditorTool.select) ...[
+                EditorHintPill(activeTool: _activeTool),
+                if (selectionCapsule != null)
+                  const SizedBox(height: AppSpacing.sm),
+              ],
+              ?selectionCapsule,
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return Row(
+      children: [
+        Expanded(child: canvasStack),
+        if (_showWideResultsPanel) _buildWideInspectorPanel(),
+      ],
+    );
+  }
+
+  Widget _buildNarrowLayout(BoxConstraints constraints) {
+    final bodyHeight = constraints.maxHeight;
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final collapsedHeight = ResultsSheet.heightForSnap(
+      ResultsSheetSnap.collapsed,
+      bodyHeight: bodyHeight,
+      bottomSafeArea: bottomSafe,
+    );
+    final halfHeight = ResultsSheet.heightForSnap(
+      ResultsSheetSnap.half,
+      bodyHeight: bodyHeight,
+      bottomSafeArea: bottomSafe,
+    );
+    final selectionCapsule = _buildSelectionCapsule();
+    final isSheetCollapsed = _sheetSnap == ResultsSheetSnap.collapsed;
+
+    final obscuredBottom =
+        _sheetHighlightObscuredBottom ?? (collapsedHeight + _narrowDockSpace);
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _buildCanvas(
+            obscuredInsets: EdgeInsets.only(bottom: obscuredBottom),
+          ),
+        ),
+        if (!_analysis.isValid)
+          Positioned(
+            top: AppSpacing.sm,
+            left: 64,
+            right: 64,
+            child: Center(
+              child: _ErrorOverlayPill(
+                title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
+                onTap: () => _showErrorDetails(isWide: false),
+              ),
+            ),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: collapsedHeight,
+          child: IgnorePointer(
+            ignoring: !isSheetCollapsed,
+            child: ExcludeSemantics(
+              excluding: !isSheetCollapsed,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_activeTool != EditorTool.select) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                      child: EditorHintPill(activeTool: _activeTool),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                  ],
+                  if (selectionCapsule != null) ...[
+                    selectionCapsule,
+                    const SizedBox(height: AppSpacing.xs),
+                  ],
+                  Center(
+                    child: EditorToolbar(
+                      activeTool: _activeTool,
+                      direction: Axis.horizontal,
+                      useDialogForPalette: false,
+                      onToolSelected: (tool) =>
+                          setState(() => _activeTool = tool),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ResultsSheet(
+            bodyHeight: bodyHeight,
+            bottomSafeArea: bottomSafe,
+            snap: _sheetSnap,
+            onSnapChanged: (next) => setState(() {
+              _sheetSnap = next;
+              if (next == ResultsSheetSnap.collapsed) {
+                _sheetHighlightObscuredBottom = null;
+              }
+            }),
+            resultsChild: ResultsPanel(
+              analysis: _analysis,
+              queryCount: _schematic.queries.length,
+              selectedPartId: _selectedPartId,
+              highlightedNodes: _highlightedNodes,
+              onPartTap: (partId) =>
+                  _handlePartSelectedFromSheet(partId, halfHeight),
+              onNodeTap: (node) =>
+                  _handleNodeSelectedFromSheet(node, halfHeight),
+              onManageQueries: _openQueryManager,
+              onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+              whatIfDisabledReason: _whatIfDisabledReason,
+            ),
+            explanationChild: ExplanationPanel(
+              analysis: _analysis,
+              activeStepIndex: _activeStepIndex,
+              onStepSelected: (index, step) =>
+                  _handleStepSelectedFromSheet(index, step, halfHeight),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final preset = sampleCircuits[_selectedPresetIndex];
-    final colorScheme = Theme.of(context).colorScheme;
-    final isCompactAppBar = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: isCompactAppBar ? 12 : null,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.electrical_services_rounded,
-              size: isCompactAppBar ? 20 : 22,
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                isCompactAppBar
-                    ? 'تحلیلگر مدار'
-                    : 'تحلیلگر آموزشی مدارهای الکتریکی',
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: isCompactAppBar ? 16 : 17,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: isCompactAppBar
-            ? [
-                IconButton(
-                  tooltip: _editMode ? 'خروج از حالت ویرایش' : 'ویرایش مدار',
-                  isSelected: _editMode,
-                  selectedIcon: const Icon(Icons.edit_rounded, size: 20),
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    backgroundColor: _editMode
-                        ? colorScheme.secondaryContainer
-                        : Colors.transparent,
-                    foregroundColor: _editMode
-                        ? colorScheme.onSecondaryContainer
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                  onPressed: () => setState(() {
-                    _editMode = !_editMode;
-                    if (!_editMode) _activeTool = EditorTool.select;
-                  }),
-                ),
-                IconButton(
-                  tooltip: 'ذخیره',
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-                  icon: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      const Icon(Icons.save_rounded, size: 20),
-                      if (_hasUnsavedChanges && _activeCircuitId != null)
-                        Positioned(
-                          top: -1,
-                          right: -1,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD97706),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: colorScheme.surface,
-                                width: 1.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  onPressed: _quickSave,
-                ),
-                IconButton(
-                  tooltip: 'مدارهای ذخیره‌شده',
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-                  icon: const Icon(Icons.folder_open_rounded, size: 20),
-                  onPressed: _openLibrary,
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'گزینه‌های بیشتر',
-                  icon: const Icon(Icons.more_vert_rounded),
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-                  onSelected: (value) {
-                    if (value == 'vision_scan') {
-                      _openVisionChooser();
-                    } else if (value == 'toggle_arrows') {
-                      setState(
-                        () => _showReferenceArrows = !_showReferenceArrows,
-                      );
-                    } else if (value == 'toggle_badges') {
-                      setState(() => _showNodeBadges = !_showNodeBadges);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem<String>(
-                      value: 'vision_scan',
-                      child: Row(
-                        children: [
-                          Icon(Icons.document_scanner_outlined, size: 20),
-                          SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              'اسکن مدار (آزمایشی)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem<String>(
-                      value: 'toggle_arrows',
-                      child: Row(
-                        children: [
-                          Icon(
-                            _showReferenceArrows
-                                ? Icons.trending_flat_rounded
-                                : Icons.horizontal_rule_rounded,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              _showReferenceArrows
-                                  ? 'مخفی کردن پیکان‌های مرجع'
-                                  : 'نمایش پیکان‌های مرجع',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'toggle_badges',
-                      child: Row(
-                        children: [
-                          Icon(
-                            _showNodeBadges
-                                ? Icons.label_off_outlined
-                                : Icons.label_rounded,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              _showNodeBadges
-                                  ? 'مخفی کردن ولتاژ گره‌ها'
-                                  : 'نمایش ولتاژ گره‌ها',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 4),
-              ]
-            : [
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: _editMode
-                      ? FilledButton.tonalIcon(
-                          onPressed: () => setState(() {
-                            _editMode = false;
-                            _activeTool = EditorTool.select;
-                          }),
-                          icon: const Icon(Icons.edit_rounded, size: 17),
-                          label: const Text('حالت ویرایش'),
-                        )
-                      : OutlinedButton.icon(
-                          onPressed: () => setState(() => _editMode = true),
-                          icon: const Icon(Icons.edit_outlined, size: 17),
-                          label: const Text('ویرایش مدار'),
-                        ),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: _activeCircuitName != null
-                      ? (_hasUnsavedChanges
-                          ? 'ذخیره تغییرات «$_activeCircuitName»'
-                          : 'ذخیره «$_activeCircuitName»')
-                      : 'ذخیره',
-                  icon: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      const Icon(Icons.save_rounded),
-                      if (_hasUnsavedChanges && _activeCircuitId != null)
-                        Positioned(
-                          top: -1,
-                          right: -1,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD97706),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: colorScheme.surface,
-                                width: 1.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  onPressed: _quickSave,
-                ),
-                IconButton(
-                  tooltip: 'مدارهای ذخیره‌شده',
-                  icon: const Icon(Icons.folder_open_rounded),
-                  onPressed: _openLibrary,
-                ),
-                IconButton(
-                  tooltip: 'اسکن مدار (آزمایشی)',
-                  icon: const Icon(Icons.document_scanner_outlined),
-                  onPressed: _openVisionChooser,
-                ),
-                IconButton(
-                  tooltip: _showReferenceArrows
-                      ? 'مخفی کردن پیکان‌های مرجع'
-                      : 'نمایش پیکان‌های مرجع',
-                  isSelected: _showReferenceArrows,
-                  selectedIcon: const Icon(Icons.trending_flat_rounded),
-                  icon: const Icon(Icons.horizontal_rule_rounded),
-                  onPressed: () => setState(
-                    () => _showReferenceArrows = !_showReferenceArrows,
-                  ),
-                ),
-                IconButton(
-                  tooltip: _showNodeBadges
-                      ? 'مخفی کردن ولتاژ گره‌ها'
-                      : 'نمایش ولتاژ گره‌ها',
-                  icon: Icon(
-                    _showNodeBadges
-                        ? Icons.label_rounded
-                        : Icons.label_off_outlined,
-                  ),
-                  onPressed: () =>
-                      setState(() => _showNodeBadges = !_showNodeBadges),
-                ),
-                const SizedBox(width: 4),
-              ],
+      key: _scaffoldKey,
+      resizeToAvoidBottomInset: false,
+      appBar: WorkspaceTopBar(
+        presetTitle: preset.title,
+        presetCategory: preset.category,
+        isCustomEdited: _hasCustomEdits,
+        savedCircuitName: _activeCircuitName,
+        hasSavedCircuit: _activeCircuitId != null,
+        hasUnsavedChanges: _hasUnsavedChanges,
+        canUndo: _undoStack.isNotEmpty,
+        canRedo: _redoStack.isNotEmpty,
+        onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
+        onUndo: _undo,
+        onRedo: _redo,
+        onSave: () {
+          _quickSave();
+        },
+      ),
+      drawer: WorkspaceDrawer(
+        selectedPresetIndex: _selectedPresetIndex,
+        hasCustomEdits: _hasCustomEdits,
+        showReferenceArrows: _showReferenceArrows,
+        showNodeBadges: _showNodeBadges,
+        themeMode: widget.themeMode,
+        onSelectPreset: (index) {
+          _selectPreset(index);
+        },
+        onOpenLibrary: () {
+          _openLibrary();
+        },
+        onOpenVisionScan: () {
+          _openVisionChooser();
+        },
+        onOpenQueryManager: () {
+          _openQueryManager();
+        },
+        onOpenJsonIo: () {
+          _openJsonIo();
+        },
+        onToggleReferenceArrows: () =>
+            setState(() => _showReferenceArrows = !_showReferenceArrows),
+        onToggleNodeBadges: () =>
+            setState(() => _showNodeBadges = !_showNodeBadges),
+        onThemeModeChanged: widget.onThemeModeChanged,
+        onClearCircuit: _clearCircuit,
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 900;
-          final isNarrow = constraints.maxWidth < 600;
-          if (isWide) {
-            return _buildWideLayout(preset);
+          if (constraints.maxWidth >= 900) {
+            return _buildWideLayout();
           }
-          return _buildNarrowLayout(preset, isNarrow: isNarrow);
+          return _buildNarrowLayout(constraints);
         },
       ),
     );
   }
+}
 
-  Widget _buildTopStrips({required bool isNarrow}) {
+class _ErrorOverlayPill extends StatelessWidget {
+  const _ErrorOverlayPill({required this.title, required this.onTap});
+
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: double.infinity,
-          padding: isNarrow
-              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6)
-              : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            border: Border(
-              bottom: BorderSide(color: colorScheme.outlineVariant),
-            ),
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                if (!isNarrow) ...[
-                  Text(
-                    'مدارهای نمونه:',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                for (var i = 0; i < sampleCircuits.length; i++)
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(end: isNarrow ? 6 : 8),
-                    child: ChoiceChip(
-                      label: Text(
-                        sampleCircuits[i].title,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      selected: !_hasCustomEdits && i == _selectedPresetIndex,
-                      onSelected: (_) => _selectPreset(i),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+    final tokens = AppTokens.of(context);
+
+    return Material(
+      color: colorScheme.errorContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.capsule),
+        side: BorderSide(
+          color: colorScheme.error.withValues(alpha: 0.55),
+          width: 1,
         ),
-        if (_editMode)
-          EditorToolbar(
-            activeTool: _activeTool,
-            onToolSelected: (tool) => setState(() => _activeTool = tool),
-            canUndo: _undoStack.isNotEmpty,
-            onUndo: _undo,
-            onClear: _clearCircuit,
-            onImportExportJson: _openJsonIo,
-            onManageQueries: _openQueryManager,
-          ),
-      ],
-    );
-  }
-
-  Widget _buildCanvasArea(CircuitPreset preset, {required bool isNarrow}) {
-    final selectedPart = _findPart(_selectedPartId);
-    final showSecondaryMissingControl = _analysis.missingValueIds.isNotEmpty &&
-        _analysis.missingControlIds.isNotEmpty;
-    return Padding(
-      padding: EdgeInsets.all(isNarrow ? 8 : 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!_analysis.isValid) ...[
-            ErrorBanner(
-              title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
-              message: _analysis.errorMessage ?? '',
-              involvedIds: _analysis.involvedIds,
-              secondaryLabel: showSecondaryMissingControl
-                  ? 'منابع وابسته بدون مرجع کنترل:'
-                  : null,
-              secondaryIds: showSecondaryMissingControl
-                  ? _analysis.missingControlIds
-                  : const [],
-            ),
-            SizedBox(height: isNarrow ? 8 : 10),
-          ],
-          Expanded(
-            child: SchematicCanvas(
-              schematic: _schematic,
-              nodeOfPoint: _analysis.conversion?.nodeOfPoint,
-              solution: _analysis.solution,
-              selectedPartId: _selectedPartId,
-              highlightedPartIds: _highlightedPartIds,
-              highlightedNodes: _highlightedNodes,
-              errorIds: _analysis.involvedIds.toSet(),
-              activeTool: _activeTool,
-              editMode: _editMode,
-              showNodeBadges: _showNodeBadges,
-              showReferenceArrows: _showReferenceArrows,
-              fitKey: _canvasFitVersion,
-              onPartSelected: _handlePartSelected,
-              onNodeSelected: _handleNodeSelected,
-              onGridTap: _handleGroundPlaced,
-              onWireCompleted: _handleWireCompleted,
-              onDeleteAt: _handleDeleteAt,
-              onTwoPinPartPlaced: _handleTwoPinPartPlaced,
-            ),
-          ),
-          SizedBox(height: isNarrow ? 6 : 8),
-          if (selectedPart != null)
-            _SelectedPartBar(
-              part: selectedPart,
-              onEdit: () => _openPartInspector(selectedPart),
-              onSwap: selectedPart.type.pinCount == 2
-                  ? () => _applySchematic(
-                        SchematicEditor.swapPartPins(_schematic, selectedPart.id),
-                      )
-                  : null,
-              onDelete: () => _deletePart(selectedPart.id),
-              onDismiss: () => _handlePartSelected(null),
-            )
-          else
-            _PresetInfoBar(
-              preset: preset,
-              isCustom: _hasCustomEdits,
-              savedCircuitName: _activeCircuitName,
-              hasUnsavedChanges: _hasUnsavedChanges,
-            ),
-        ],
       ),
-    );
-  }
-
-  Widget _buildInspectorTabs() {
-    final colorScheme = Theme.of(context).colorScheme;
-    return DefaultTabController(
-      length: 2,
-      child: Column(
-        children: [
-          Material(
-            color: colorScheme.surfaceContainerLow,
-            child: const TabBar(
-              tabs: [
-                Tab(
-                  icon: Icon(Icons.table_chart_outlined, size: 18),
-                  text: 'نتایج عددی',
-                ),
-                Tab(
-                  icon: Icon(Icons.school_outlined, size: 18),
-                  text: 'حل تشریحی',
-                ),
-              ],
-            ),
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
           ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                ResultsPanel(
-                  analysis: _analysis,
-                  queryCount: _schematic.queries.length,
-                  selectedPartId: _selectedPartId,
-                  highlightedNodes: _highlightedNodes,
-                  onPartTap: _handlePartSelected,
-                  onNodeTap: _handleNodeSelected,
-                  onManageQueries: _openQueryManager,
-                  onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
-                  whatIfDisabledReason: _whatIfDisabledReason,
-                ),
-                ExplanationPanel(
-                  analysis: _analysis,
-                  activeStepIndex: _activeStepIndex,
-                  onStepSelected: _handleStepSelected,
-                ),
-              ],
-            ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.capsule),
+            boxShadow: tokens.capsuleShadow,
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWideLayout(CircuitPreset preset) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        _buildTopStrips(isNarrow: false),
-        Expanded(
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(child: _buildCanvasArea(preset, isNarrow: false)),
-              Container(
-                width: 430,
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  border: BorderDirectional(
-                    start: BorderSide(color: colorScheme.outlineVariant),
+              Icon(
+                Icons.error_outline_rounded,
+                size: 18,
+                color: colorScheme.error,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onErrorContainer,
                   ),
                 ),
-                child: _buildInspectorTabs(),
               ),
             ],
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildNarrowLayout(CircuitPreset preset, {required bool isNarrow}) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        children: [
-          _buildTopStrips(isNarrow: isNarrow),
-          Material(
-            color: colorScheme.surfaceContainerLow,
-            child: const TabBar(
-              tabs: [
-                Tab(icon: Icon(Icons.schema_outlined, size: 18), text: 'طرحواره'),
-                Tab(
-                  icon: Icon(Icons.table_chart_outlined, size: 18),
-                  text: 'نتایج',
-                ),
-                Tab(
-                  icon: Icon(Icons.school_outlined, size: 18),
-                  text: 'حل تشریحی',
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _buildCanvasArea(preset, isNarrow: isNarrow),
-                ResultsPanel(
-                  analysis: _analysis,
-                  queryCount: _schematic.queries.length,
-                  selectedPartId: _selectedPartId,
-                  highlightedNodes: _highlightedNodes,
-                  onPartTap: _handlePartSelected,
-                  onNodeTap: _handleNodeSelected,
-                  onManageQueries: _openQueryManager,
-                  onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
-                  whatIfDisabledReason: _whatIfDisabledReason,
-                ),
-                ExplanationPanel(
-                  analysis: _analysis,
-                  activeStepIndex: _activeStepIndex,
-                  onStepSelected: _handleStepSelected,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SelectedPartBar extends StatelessWidget {
-  const _SelectedPartBar({
-    required this.part,
-    required this.onEdit,
-    required this.onDelete,
-    required this.onDismiss,
-    this.onSwap,
-  });
-
-  final SchematicPart part;
-  final VoidCallback onEdit;
-  final VoidCallback? onSwap;
-  final VoidCallback onDelete;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final valueText = formatPartValue(part.type, part.value);
-    final labelText = partTypeShortLabel(part.type);
-    final isMissingControl =
-        part.type.controlKind != ControlKind.none && part.control == null;
-    final specText = valueText.isEmpty ? part.id : '${part.id} · $valueText';
-    const warningColor = Color(0xFFB45309);
-    final missingControlBadge = isMissingControl
-        ? Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFEF3C7),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: warningColor.withValues(alpha: 0.45),
-              ),
-            ),
-            child: const Text(
-              'بدون کنترل',
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: warningColor,
-              ),
-            ),
-          )
-        : null;
-
-    final iconButtonStyle = IconButton.styleFrom(
-      minimumSize: const Size(44, 44),
-      tapTargetSize: MaterialTapTargetSize.padded,
-    );
-
-    final editButton = part.type != PartType.gnd
-        ? FilledButton.tonalIcon(
-            onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: const Text('ویرایش'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(44, 44),
-              tapTargetSize: MaterialTapTargetSize.padded,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-            ),
-          )
-        : null;
-
-    final swapButton = onSwap != null
-        ? IconButton(
-            tooltip: 'جابه‌جایی پین‌ها (+ / −)',
-            icon: const Icon(Icons.swap_horiz_rounded, size: 20),
-            onPressed: onSwap,
-            style: iconButtonStyle,
-          )
-        : null;
-
-    final deleteButton = IconButton(
-      tooltip: 'حذف المان',
-      icon: Icon(
-        Icons.delete_outline,
-        size: 20,
-        color: colorScheme.error,
-      ),
-      onPressed: onDelete,
-      style: iconButtonStyle,
-    );
-
-    final closeButton = IconButton(
-      tooltip: 'بستن',
-      icon: const Icon(Icons.close, size: 20),
-      onPressed: onDismiss,
-      style: iconButtonStyle,
-    );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.primaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colorScheme.primary.withValues(alpha: 0.4),
-        ),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 520;
-          if (!isCompact) {
-            return Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
-              child: Row(
-                children: [
-                  Text(
-                    labelText,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      specText,
-                      style: engineeringTextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: colorScheme.primary,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  if (missingControlBadge != null) ...[
-                    const SizedBox(width: 8),
-                    missingControlBadge,
-                  ],
-                  const Spacer(),
-                  if (editButton != null) ...[
-                    editButton,
-                    const SizedBox(width: 4),
-                  ],
-                  ?swapButton,
-                  deleteButton,
-                  closeButton,
-                ],
-              ),
-            );
-          }
-
-          return Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 2,
-                        children: [
-                          Text(
-                            labelText,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          Directionality(
-                            textDirection: TextDirection.ltr,
-                            child: Text(
-                              specText,
-                              style: engineeringTextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: colorScheme.primary,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          ?missingControlBadge,
-                        ],
-                      ),
-                    ),
-                    closeButton,
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Wrap(
-                  alignment: WrapAlignment.start,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    ?editButton,
-                    ?swapButton,
-                    deleteButton,
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _PresetInfoBar extends StatelessWidget {
-  const _PresetInfoBar({
-    required this.preset,
-    required this.isCustom,
-    this.savedCircuitName,
-    this.hasUnsavedChanges = false,
-  });
-
-  final CircuitPreset preset;
-  final bool isCustom;
-  final String? savedCircuitName;
-  final bool hasUnsavedChanges;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasSaved = savedCircuitName != null;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: hasSaved
-                  ? colorScheme.secondaryContainer
-                  : isCustom
-                      ? colorScheme.tertiaryContainer
-                      : colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              hasSaved
-                  ? 'ذخیره‌شده'
-                  : isCustom
-                      ? 'مدار سفارشی'
-                      : preset.category,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: hasSaved
-                    ? colorScheme.onSecondaryContainer
-                    : isCustom
-                        ? colorScheme.onTertiaryContainer
-                        : colorScheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: hasSaved
-                ? Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        savedCircuitName!,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                      if (hasUnsavedChanges)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: const Color(0xFFF59E0B)
-                                  .withValues(alpha: 0.55),
-                            ),
-                          ),
-                          child: const Text(
-                            'تغییرات ذخیره‌نشده',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFB45309),
-                            ),
-                          ),
-                        ),
-                    ],
-                  )
-                : Text(
-                    isCustom
-                        ? 'هر تغییر بلافاصله به‌صورت زنده حل و بازتحلیل می‌شود. برای ذخیره از JSON استفاده کنید.'
-                        : preset.description,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-          ),
-        ],
       ),
     );
   }
