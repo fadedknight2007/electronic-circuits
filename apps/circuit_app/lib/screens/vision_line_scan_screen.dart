@@ -5,6 +5,7 @@ import 'package:circuit_core/circuit_core.dart';
 import 'package:circuit_vision/circuit_vision.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugPrint, defaultTargetPlatform;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/dartcv_vision_line_extractor.dart';
@@ -66,6 +67,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
   int? _onnxMs;
   int? _decodeMs;
   String? _detectorWarning;
+  String? _detectorErrorDetail;
+  bool _showDetectorErrorDetails = false;
 
   int _quarterTurns = 0;
   VisionCropRect _cropRect = VisionCropRect.full;
@@ -132,6 +135,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
         _onnxMs = null;
         _decodeMs = null;
         _detectorWarning = null;
+        _detectorErrorDetail = null;
+        _showDetectorErrorDetails = false;
         _quarterTurns = 0;
         _cropRect = VisionCropRect.full;
         _busy = false;
@@ -169,6 +174,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
       _errorMessage = null;
       if (!reuseDetections) {
         _detectorWarning = null;
+        _detectorErrorDetail = null;
+        _showDetectorErrorDetails = false;
       }
     });
     try {
@@ -178,6 +185,9 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
       int? onnxMs = reuseDetections ? _onnxMs : null;
       int? decodeMs = reuseDetections ? _decodeMs : null;
       String? detectorWarning = reuseDetections ? _detectorWarning : null;
+      String? detectorErrorDetail = reuseDetections
+          ? _detectorErrorDetail
+          : null;
 
       // V2c on-device detection when supported by extractor.
       final canDetect =
@@ -207,7 +217,10 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
           decodeMs = null;
           detectorWarning =
               'تشخیص خودکار اجزا انجام نشد؛ نمایش فقط خطوط سیم (V2b) فعال شد.';
-          debugPrint('[V2c fallback] $e');
+          detectorErrorDetail = e is CircuitDetectorException
+              ? e.technicalSummary
+              : CircuitDetectorException.formatCause(e);
+          debugPrint('[V2c fallback] $detectorErrorDetail');
         }
       }
 
@@ -254,6 +267,7 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
         _onnxMs = onnxMs;
         _decodeMs = decodeMs;
         _detectorWarning = detectorWarning;
+        _detectorErrorDetail = detectorErrorDetail;
         if (resetPreviewMode) {
           _previewMode = VisionPreviewMode.finalLines;
           _showOverlaySegments = true;
@@ -355,6 +369,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                 _visionInput = null;
                 _uprightPngBytes = null;
                 _detectorWarning = null;
+                _detectorErrorDetail = null;
+                _showDetectorErrorDetails = false;
                 _errorMessage = null;
               }),
             ),
@@ -405,16 +421,154 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
               ],
               if (_detectorWarning != null) ...[
                 const SizedBox(height: 8),
-                ErrorBanner(
-                  title: 'هشدار تشخیص خودکار',
-                  message: _detectorWarning!,
-                ),
+                _buildDetectorWarningBanner(colorScheme),
               ],
               const SizedBox(height: 10),
               Expanded(child: _buildStageContent(colorScheme)),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildDetectorWarningBanner(ColorScheme colorScheme) {
+    final detail = _detectorErrorDetail;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.errorContainer.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: colorScheme.error.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                color: colorScheme.error,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'هشدار تشخیص خودکار',
+                  style: TextStyle(
+                    color: colorScheme.onErrorContainer,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _detectorWarning!,
+            style: TextStyle(
+              color: colorScheme.onErrorContainer,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          if (detail != null && detail.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              key: const Key('vision_detector_error_toggle'),
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => setState(
+                () => _showDetectorErrorDetails = !_showDetectorErrorDetails,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _showDetectorErrorDetails
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                      color: colorScheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'جزئیات فنی خطا',
+                      style: TextStyle(
+                        color: colorScheme.onErrorContainer,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_showDetectorErrorDetails) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: colorScheme.surface.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: colorScheme.error.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: SelectableText(
+                          detail,
+                          key: const Key('vision_detector_error_detail_text'),
+                          style: engineeringTextStyle(
+                            fontSize: 11,
+                            color: colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      key: const Key('vision_copy_detector_error_button'),
+                      tooltip: 'کپی جزئیات خطا',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
+                      icon: Icon(
+                        Icons.copy_rounded,
+                        size: 16,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: detail));
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('جزئیات خطا کپی شد.'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ],
       ),
     );
   }
@@ -858,7 +1012,9 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                     child: Text(
                       decoded != null
                           ? 'تشخیص آفلاین V2c آماده است؛ مقادیر المان‌ها در صفحهٔ بازبینی وارد می‌شوند.'
-                          : 'در نسخه V2b فقط خطوط سیم استخراج می‌شوند؛ بازسازی خودکار مدار در نسخه V2c اضافه خواهد شد.',
+                          : _detectorWarning != null
+                          ? 'تشخیص خودکار اجزا انجام نشد و حالت فقط خطوط سیم (V2b) فعال شد.'
+                          : 'در نسخهٔ خط‌محور فقط خطوط سیم استخراج می‌شوند؛ تشخیص خودکار اجزا در نسخه V2c فعال است.',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -931,6 +1087,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                   onPressed: () => setState(() {
                     _output = null;
                     _detectorWarning = null;
+                    _detectorErrorDetail = null;
+                    _showDetectorErrorDetails = false;
                   }),
                   icon: const Icon(Icons.crop_rounded, size: 17),
                   label: const Text('بازگشت به برش'),
@@ -945,6 +1103,8 @@ class _VisionLineScanScreenState extends State<VisionLineScanScreen> {
                     _visionInput = null;
                     _uprightPngBytes = null;
                     _detectorWarning = null;
+                    _detectorErrorDetail = null;
+                    _showDetectorErrorDetails = false;
                     _errorMessage = null;
                   }),
                   icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),

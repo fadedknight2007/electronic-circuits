@@ -120,7 +120,10 @@ class _FakeCircuitDetector implements CircuitDetector {
     double confThreshold = YoloxCircuitDecoder.defaultConfThreshold,
   }) async {
     if (shouldFail) {
-      throw StateError('Simulated SHA-256 failure');
+      throw const CircuitDetectorException(
+        stage: 'session_init',
+        cause: 'Simulated ORT load error',
+      );
     }
     final rows = List<double>.filled(3 * YoloxCircuitDecoder.rowStride, 0.0);
     void put(int i, double cx, double cy, double w, double h, int cid) {
@@ -283,8 +286,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('هشدار تشخیص خودکار'), findsOneWidget);
+      expect(find.text('جزئیات فنی خطا'), findsOneWidget);
       expect(find.byKey(const Key('vision_open_review_button')), findsNothing);
       expect(find.byKey(const Key('vision_segment_overlay_paint')), findsOneWidget);
+
+      // Expand technical error details and confirm staged error + copy button fit on 360x740.
+      await tester.tap(find.byKey(const Key('vision_detector_error_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('[session_init]'), findsOneWidget);
+      expect(
+        find.byKey(const Key('vision_copy_detector_error_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('تشخیص خودکار اجزا انجام نشد و حالت فقط خطوط سیم (V2b) فعال شد.'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -1,10 +1,13 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:circuit_app/vision/circuit_detector.dart';
+import 'package:circuit_app/vision/onnx_circuit_detector.dart';
 import 'package:circuit_app/vision/vision_model_manifest.dart';
 import 'package:circuit_app/vision/yolox_circuit_decoder.dart';
 import 'package:circuit_core/circuit_core.dart';
 import 'package:circuit_vision/circuit_vision.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Builds a flat `[1, N, 27]` buffer where each tuple adds one row:
@@ -248,6 +251,58 @@ void main() {
       expect(res.schematic.parts.any((p) => p.type == PartType.v), isTrue);
       expect(res.schematic.parts.any((p) => p.type == PartType.r), isTrue);
       expect(res.schematic.parts.any((p) => p.type == PartType.gnd), isTrue);
+    });
+  });
+
+  group('OnnxCircuitDetector helpers', () {
+    test('flattenOutputToNums handles Float32List, Float64List, List<num>, and nested dynamic lists', () {
+      final f32 = Float32List.fromList([1.5, 2.5, 3.5]);
+      expect(OnnxCircuitDetector.flattenOutputToNums(f32), [1.5, 2.5, 3.5]);
+
+      final f64 = Float64List.fromList([4.25, 5.75]);
+      expect(OnnxCircuitDetector.flattenOutputToNums(f64), [4.25, 5.75]);
+
+      final mixed = <num>[1, 2.5, 3];
+      expect(OnnxCircuitDetector.flattenOutputToNums(mixed), [1, 2.5, 3]);
+
+      final nested = <dynamic>[
+        [
+          <dynamic>[1.0, 2],
+          <dynamic>[3.5, 4],
+        ],
+      ];
+      expect(
+        OnnxCircuitDetector.flattenOutputToNums(nested),
+        [1.0, 2, 3.5, 4],
+      );
+
+      expect(
+        () => OnnxCircuitDetector.flattenOutputToNums(const ['bad']),
+        throwsFormatException,
+      );
+      expect(
+        () => OnnxCircuitDetector.flattenOutputToNums(null),
+        throwsFormatException,
+      );
+    });
+
+    test('CircuitDetectorException preserves stage and formats PlatformException details', () {
+      final err = CircuitDetectorException(
+        stage: 'session_init',
+        cause: PlatformException(
+          code: 'ORT_ERROR',
+          message: 'Failed to load model',
+          details: 'First line stack\nSecond line stack',
+        ),
+        detail: 'modelPath=/tmp/model.onnx',
+      );
+      final text = err.technicalSummary;
+      expect(text, contains('[session_init]'));
+      expect(text, contains('PlatformException(ORT_ERROR)'));
+      expect(text, contains('Failed to load model'));
+      expect(text, contains('First line stack'));
+      expect(text, contains('modelPath=/tmp/model.onnx'));
+      expect(text, isNot(contains('Second line stack')));
     });
   });
 }
