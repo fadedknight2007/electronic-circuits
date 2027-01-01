@@ -775,11 +775,7 @@ void main() {
         final iv = tester.widget<InteractiveViewer>(ivFinder);
         final origin = tester.getTopLeft(ivFinder);
         final matrix = iv.transformationController!.value;
-        final geometry = GridGeometry.forSchematic(
-          canvas().schematic,
-          minCols: 14,
-          minRows: 8,
-        );
+        final geometry = const GridGeometry.unbounded();
         final p1 =
             origin +
             MatrixUtils.transformPoint(

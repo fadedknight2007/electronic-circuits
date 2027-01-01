@@ -621,7 +621,7 @@ class _NodeVoltageChip extends StatelessWidget {
         onTap: isGround ? null : onTap,
         customBorder: const StadiumBorder(),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Directionality(
             textDirection: TextDirection.ltr,
