@@ -1,3 +1,5 @@
+export 'src/explain/ac_explain.dart';
+export 'src/explain/ac_models.dart';
 export 'src/explain/explain.dart';
 export 'src/explain/models.dart';
 export 'src/model/json_helpers.dart'
