@@ -63,9 +63,14 @@ class SchematicPainter extends CustomPainter {
     this.partValueColor,
     this.redProbePoint,
     this.blackProbePoint,
+    this.redProbeOffset,
+    this.blackProbeOffset,
+    this.meterWireMarkerOffset,
     this.probeRedColor,
     this.probeBlackColor,
     this.probeHaloColor,
+    this.visibleSceneRect,
+    this.viewportScale = 1.0,
   });
 
   final Schematic schematic;
@@ -101,9 +106,14 @@ class SchematicPainter extends CustomPainter {
   final Color? partValueColor;
   final GridPoint? redProbePoint;
   final GridPoint? blackProbePoint;
+  final Offset? redProbeOffset;
+  final Offset? blackProbeOffset;
+  final Offset? meterWireMarkerOffset;
   final Color? probeRedColor;
   final Color? probeBlackColor;
   final Color? probeHaloColor;
+  final Rect? visibleSceneRect;
+  final double viewportScale;
 
   Color get _activeHighlightColor =>
       highlightedFromStep && stepHighlightColor != null
@@ -348,7 +358,19 @@ class SchematicPainter extends CustomPainter {
     }
 
     if (!minX.isFinite || !minY.isFinite) {
+      if (!geometry.clampToBounds) {
+        return Rect.fromLTWH(
+          0,
+          0,
+          geometry.cellSize * 6,
+          geometry.cellSize * 4,
+        );
+      }
       return Offset.zero & geometry.canvasSize;
+    }
+
+    if (!geometry.clampToBounds) {
+      return Rect.fromLTRB(minX - 4, minY - 4, maxX + 4, maxY + 4);
     }
 
     return Rect.fromLTRB(
@@ -428,7 +450,17 @@ class SchematicPainter extends CustomPainter {
       _drawNodeBadges(canvas);
     }
 
-    if (redProbePoint != null || blackProbePoint != null) {
+    if (meterWireMarkerOffset != null) {
+      final halo = probeHaloColor ?? colorScheme.surface;
+      final c = probeWireColor ?? colorScheme.primary;
+      canvas.drawCircle(meterWireMarkerOffset!, 8.0, Paint()..color = halo);
+      canvas.drawCircle(meterWireMarkerOffset!, 5.0, Paint()..color = c);
+    }
+
+    if (redProbeOffset != null ||
+        blackProbeOffset != null ||
+        redProbePoint != null ||
+        blackProbePoint != null) {
       _drawMultimeterProbes(canvas);
     }
 
@@ -446,6 +478,51 @@ class SchematicPainter extends CustomPainter {
       ..color = (gridDotColor ?? colorScheme.outline).withValues(
         alpha: editMode ? 0.45 : 0.24,
       );
+
+    final rect = visibleSceneRect;
+    if (rect != null && !geometry.clampToBounds) {
+      final cs = geometry.cellSize;
+      // Thin out grid when zoomed far out so it never becomes a solid sheet.
+      var step = 1;
+      while (cs * step * viewportScale < 18.0 && step < 1024) {
+        step *= 2;
+      }
+      final startX =
+          (((rect.left - geometry.origin.dx) / cs).floor() - 1) ~/ step * step;
+      final endX = ((rect.right - geometry.origin.dx) / cs).ceil() + 1;
+      final startY =
+          (((rect.top - geometry.origin.dy) / cs).floor() - 1) ~/ step * step;
+      final endY = ((rect.bottom - geometry.origin.dy) / cs).ceil() + 1;
+
+      if (editMode) {
+        for (var x = startX; x <= endX; x += step) {
+          final px = geometry.origin.dx + x * cs;
+          canvas.drawLine(
+            Offset(px, rect.top),
+            Offset(px, rect.bottom),
+            minorPaint,
+          );
+        }
+        for (var y = startY; y <= endY; y += step) {
+          final py = geometry.origin.dy + y * cs;
+          canvas.drawLine(
+            Offset(rect.left, py),
+            Offset(rect.right, py),
+            minorPaint,
+          );
+        }
+      }
+
+      final radius = (editMode ? 2.2 : 1.5) / viewportScale.clamp(0.4, 1.5);
+      for (var x = startX; x <= endX; x += step) {
+        final px = geometry.origin.dx + x * cs;
+        for (var y = startY; y <= endY; y += step) {
+          final py = geometry.origin.dy + y * cs;
+          canvas.drawCircle(Offset(px, py), radius, dotPaint);
+        }
+      }
+      return;
+    }
 
     for (var x = geometry.minX; x <= geometry.maxX; x++) {
       final px = geometry.origin.dx + (x - geometry.minX) * geometry.cellSize;
@@ -1020,20 +1097,26 @@ class SchematicPainter extends CustomPainter {
 
   void _drawMultimeterProbes(Canvas canvas) {
     final halo = probeHaloColor ?? colorScheme.surface;
-    if (blackProbePoint != null) {
+    final blackTip =
+        blackProbeOffset ??
+        (blackProbePoint != null ? geometry.toOffset(blackProbePoint!) : null);
+    final redTip =
+        redProbeOffset ??
+        (redProbePoint != null ? geometry.toOffset(redProbePoint!) : null);
+    if (blackTip != null) {
       _drawSingleProbe(
         canvas,
-        geometry.toOffset(blackProbePoint!),
+        blackTip,
         color: probeBlackColor ?? colorScheme.onSurface,
         halo: halo,
         symbol: '−',
         dxSign: -1,
       );
     }
-    if (redProbePoint != null) {
+    if (redTip != null) {
       _drawSingleProbe(
         canvas,
-        geometry.toOffset(redProbePoint!),
+        redTip,
         color: probeRedColor ?? colorScheme.error,
         halo: halo,
         symbol: '+',
@@ -1169,9 +1252,14 @@ class SchematicPainter extends CustomPainter {
         oldDelegate.partValueColor != partValueColor ||
         oldDelegate.redProbePoint != redProbePoint ||
         oldDelegate.blackProbePoint != blackProbePoint ||
+        oldDelegate.redProbeOffset != redProbeOffset ||
+        oldDelegate.blackProbeOffset != blackProbeOffset ||
+        oldDelegate.meterWireMarkerOffset != meterWireMarkerOffset ||
         oldDelegate.probeRedColor != probeRedColor ||
         oldDelegate.probeBlackColor != probeBlackColor ||
         oldDelegate.probeHaloColor != probeHaloColor ||
+        oldDelegate.visibleSceneRect != visibleSceneRect ||
+        oldDelegate.viewportScale != viewportScale ||
         oldDelegate.colorScheme != colorScheme;
   }
 }

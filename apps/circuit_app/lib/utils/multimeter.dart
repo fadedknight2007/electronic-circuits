@@ -1,7 +1,144 @@
+import 'dart:ui' show Offset;
+
 import 'package:circuit_core/circuit_core.dart';
 
 import '../state/circuit_analysis.dart';
 import '../state/schematic_editor.dart';
+import 'grid_geometry.dart';
+
+/// Drawn position of a multimeter probe separated from its logical [pinRef]:
+/// either an exact part pin, or a fractional point along wire segment [wireA]-[wireB].
+class ProbeAnchor {
+  const ProbeAnchor.pin({required this.pinRef, required this.point})
+    : wireA = null,
+      wireB = null,
+      t = null;
+
+  const ProbeAnchor.wire({
+    required this.pinRef,
+    required GridPoint this.wireA,
+    required GridPoint this.wireB,
+    required double this.t,
+  }) : point = null;
+
+  /// Logical pin reference used for readings and saved queries.
+  final PinRef pinRef;
+
+  /// Exact grid point when anchored to a part pin.
+  final GridPoint? point;
+
+  /// Start/end grid points when anchored on a wire segment.
+  final GridPoint? wireA;
+  final GridPoint? wireB;
+
+  /// Fraction `[0, 1]` along `[wireA, wireB]`.
+  final double? t;
+
+  bool get isPin => point != null;
+  bool get isWire => wireA != null && wireB != null && t != null;
+
+  /// Scene-space pixel position of the probe tip under [geometry].
+  Offset toOffset(GridGeometry geometry) {
+    if (point != null) {
+      return geometry.toOffset(point!);
+    }
+    final a = geometry.toOffset(wireA!);
+    final b = geometry.toOffset(wireB!);
+    final frac = t!.clamp(0.0, 1.0);
+    return Offset(a.dx + (b.dx - a.dx) * frac, a.dy + (b.dy - a.dy) * frac);
+  }
+
+  /// Fractional grid coordinates `(gx, gy)` of the probe tip.
+  (double gx, double gy) toGridDouble() {
+    if (point != null) {
+      return (point!.x.toDouble(), point!.y.toDouble());
+    }
+    final frac = t!.clamp(0.0, 1.0);
+    return (
+      wireA!.x + (wireB!.x - wireA!.x) * frac,
+      wireA!.y + (wireB!.y - wireA!.y) * frac,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ProbeAnchor &&
+          other.pinRef == pinRef &&
+          other.point == point &&
+          other.wireA == wireA &&
+          other.wireB == wireB &&
+          other.t == t);
+
+  @override
+  int get hashCode => Object.hash(pinRef, point, wireA, wireB, t);
+}
+
+/// Finds the nearest valid [ProbeAnchor] at scene position [scenePos]:
+/// - A pin captures within [pinRadiusScene] (zoom-independent).
+/// - Otherwise, the nearest wire point within [wireRadiusScene] wins.
+/// - Returns `null` if nothing is within range or the target net has no pin.
+ProbeAnchor? findNearestProbeAnchor({
+  required Schematic schematic,
+  required ConversionResult? conversion,
+  required GridGeometry geometry,
+  required Offset scenePos,
+  required double pinRadiusScene,
+  required double wireRadiusScene,
+}) {
+  // 1. Part pins (exact small capture radius).
+  ProbeAnchor? bestPinAnchor;
+  var bestPinDist = double.infinity;
+  for (final part in schematic.parts) {
+    final names = part.type.pinNames;
+    for (var i = 0; i < part.pins.length; i++) {
+      final pt = part.pins[i];
+      final d = (scenePos - geometry.toOffset(pt)).distance;
+      if (d <= pinRadiusScene && d < bestPinDist) {
+        bestPinDist = d;
+        bestPinAnchor = ProbeAnchor.pin(
+          pinRef: PinRef(part: part.id, pin: names[i]),
+          point: pt,
+        );
+      }
+    }
+  }
+  if (bestPinAnchor != null) return bestPinAnchor;
+
+  // 2. Nearest point on any wire segment.
+  GridPoint? bestA;
+  GridPoint? bestB;
+  double bestT = 0.0;
+  var bestWireDist = double.infinity;
+  for (final wire in schematic.wires) {
+    for (var i = 0; i < wire.length - 1; i++) {
+      final wa = wire[i];
+      final wb = wire[i + 1];
+      final a = geometry.toOffset(wa);
+      final b = geometry.toOffset(wb);
+      final dx = b.dx - a.dx;
+      final dy = b.dy - a.dy;
+      final lenSq = dx * dx + dy * dy;
+      if (lenSq == 0.0) continue;
+      final t =
+          (((scenePos.dx - a.dx) * dx + (scenePos.dy - a.dy) * dy) / lenSq)
+              .clamp(0.0, 1.0);
+      final proj = Offset(a.dx + t * dx, a.dy + t * dy);
+      final d = (scenePos - proj).distance;
+      if (d <= wireRadiusScene && d < bestWireDist) {
+        bestWireDist = d;
+        bestA = wa;
+        bestB = wb;
+        bestT = t;
+      }
+    }
+  }
+  if (bestA == null || bestB == null) return null;
+
+  final pinRef = mapWireToPinRef(schematic, conversion, bestA, bestB);
+  if (pinRef == null) return null;
+  return ProbeAnchor.wire(pinRef: pinRef, wireA: bestA, wireB: bestB, t: bestT);
+}
 
 /// Operating mode of the on-canvas multimeter.
 enum MultimeterMode { voltage, current, power, thevenin }

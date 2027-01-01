@@ -11,7 +11,19 @@ class GridGeometry {
     this.maxX = 12,
     this.minY = 0,
     this.maxY = 6,
+    this.clampToBounds = true,
   });
+
+  /// Fixed origin mapping independent of schematic content, allowing arbitrary
+  /// negative and large positive coordinates without shifting existing parts.
+  const GridGeometry.unbounded({
+    this.cellSize = 56.0,
+    this.origin = Offset.zero,
+  }) : minX = 0,
+       maxX = 12,
+       minY = 0,
+       maxY = 6,
+       clampToBounds = false;
 
   final double cellSize;
   final Offset origin;
@@ -19,25 +31,32 @@ class GridGeometry {
   final int maxX;
   final int minY;
   final int maxY;
+  final bool clampToBounds;
 
   Size get canvasSize => Size(
-        (maxX - minX) * cellSize + origin.dx * 2,
-        (maxY - minY) * cellSize + origin.dy * 2,
-      );
+    (maxX - minX) * cellSize + origin.dx * 2,
+    (maxY - minY) * cellSize + origin.dy * 2,
+  );
 
   Offset toOffset(GridPoint pt) => Offset(
-        origin.dx + (pt.x - minX) * cellSize,
-        origin.dy + (pt.y - minY) * cellSize,
-      );
+    origin.dx + (pt.x - minX) * cellSize,
+    origin.dy + (pt.y - minY) * cellSize,
+  );
 
   GridPoint snapToGrid(Offset position) {
     final gx = ((position.dx - origin.dx) / cellSize).round() + minX;
     final gy = ((position.dy - origin.dy) / cellSize).round() + minY;
-    return GridPoint(
-      gx.clamp(minX, maxX),
-      gy.clamp(minY, maxY),
-    );
+    if (!clampToBounds) {
+      return GridPoint(gx, gy);
+    }
+    return GridPoint(gx.clamp(minX, maxX), gy.clamp(minY, maxY));
   }
+
+  /// Converts a scene-space [position] to fractional grid coordinates.
+  (double gx, double gy) toGridDouble(Offset position) => (
+    (position.dx - origin.dx) / cellSize + minX,
+    (position.dy - origin.dy) / cellSize + minY,
+  );
 
   /// Computes a comfortable bounding box around a [schematic] with margin.
   factory GridGeometry.forSchematic(
@@ -46,6 +65,7 @@ class GridGeometry {
     int minCols = 12,
     int minRows = 6,
     int padding = 1,
+    bool clampToBounds = true,
   }) {
     var minX = 0;
     var maxX = minCols;
@@ -77,6 +97,7 @@ class GridGeometry {
       maxX: maxX,
       minY: minY,
       maxY: maxY,
+      clampToBounds: clampToBounds,
     );
   }
 }

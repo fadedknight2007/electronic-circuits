@@ -177,7 +177,7 @@ class _ExplanationStepsListState extends State<ExplanationStepsList> {
             ),
           ),
           child: ExpansionTile(
-            key: ValueKey('step_tile_${index}_$isExpanded'),
+            key: PageStorageKey<String>('explain_step_$index'),
             initiallyExpanded: isExpanded,
             tilePadding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
@@ -268,8 +268,11 @@ class _ExplanationStepsListState extends State<ExplanationStepsList> {
               else
                 Column(
                   children: [
-                    for (final eq in step.equations)
+                    for (var eqIdx = 0; eqIdx < step.equations.length; eqIdx++)
                       Container(
+                        key: PageStorageKey<String>(
+                          'explain_step_${index}_eq_$eqIdx',
+                        ),
                         width: double.infinity,
                         margin: const EdgeInsets.only(bottom: 6),
                         padding: const EdgeInsets.symmetric(
@@ -286,7 +289,7 @@ class _ExplanationStepsListState extends State<ExplanationStepsList> {
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: SelectableText(
-                            formatEquation(eq),
+                            formatEquation(step.equations[eqIdx]),
                             style: engineeringTextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,

@@ -10,6 +10,7 @@ import '../utils/equation_formatter.dart';
 import '../utils/multimeter.dart';
 import '../utils/typography.dart';
 import '../utils/wire_currents.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/ask_panel.dart';
 import '../widgets/circuit_library_sheet.dart';
 import '../widgets/editor_toolbar.dart';
@@ -23,6 +24,7 @@ import '../widgets/results_panel.dart';
 import '../widgets/results_sheet.dart';
 import '../widgets/schematic_canvas.dart';
 import '../widgets/selection_capsule.dart';
+import '../widgets/view_toggles_capsule.dart';
 import '../widgets/what_if_sheet.dart';
 import '../widgets/workspace_drawer.dart';
 import '../widgets/workspace_top_bar.dart';
@@ -87,6 +89,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   ActiveProbeSlot _mmSlot = ActiveProbeSlot.red;
   PinRef? _mmRedPin;
   PinRef? _mmBlackPin;
+  ProbeAnchor? _mmRedAnchor;
+  ProbeAnchor? _mmBlackAnchor;
+  Offset? _mmWireMarkerOffset;
   SchematicPart? _mmTappedPart;
   WireSegmentCurrent? _mmTappedWireCurrent;
   SeriesWireElement? _mmTappedSeriesElement;
@@ -109,6 +114,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _schematic = sampleCircuits[0].schematic;
     _savedSnapshot = _schematic;
     _analysis = CircuitAnalysisResult.analyze(_schematic);
+  }
+
+  @override
+  void dispose() {
+    AppToast.dismiss();
+    super.dispose();
   }
 
   void _pushUndoSnapshot(Schematic snapshot) {
@@ -305,32 +316,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
-    final width = MediaQuery.sizeOf(context).width;
-    final bottomSafe = MediaQuery.paddingOf(context).bottom;
-    final isNarrow = width < 900;
-    final bottomMargin = isNarrow
-        ? ResultsSheet.headerHeight +
-              bottomSafe +
-              _narrowDockSpace +
-              AppSpacing.sm
-        : AppSpacing.lg;
-
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          margin: EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            0,
-            AppSpacing.md,
-            bottomMargin,
-          ),
-          backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
-          duration: const Duration(seconds: 3),
-        ),
-      );
+    AppToast.show(context, message, isError: isError);
   }
 
   SchematicPart? _findPart(String? id) {
@@ -956,6 +942,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _clearMultimeterProbes() {
     _mmRedPin = null;
     _mmBlackPin = null;
+    _mmRedAnchor = null;
+    _mmBlackAnchor = null;
+    _mmWireMarkerOffset = null;
     _mmSlot = ActiveProbeSlot.red;
     _mmTappedPart = null;
     _mmTappedWireCurrent = null;
@@ -963,6 +952,31 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _mmIsWireTap = false;
     _mmExcludedIds = const {};
     _mmStatusMessage = null;
+  }
+
+  void _handleDockToolSelected(EditorTool tool) {
+    setState(() {
+      if (_multimeterActive) {
+        _multimeterActive = false;
+        _showSmartProbe = _mmSavedSmartProbe;
+      }
+      _activeTool = tool;
+    });
+  }
+
+  void _handleDockMeterTap() {
+    if (!_canOpenMultimeter) {
+      _showSnack(
+        _multimeterDisabledReason ?? 'مدار قابل حل نیست.',
+        isError: true,
+      );
+      return;
+    }
+    if (_multimeterActive) {
+      _exitMultimeter();
+    } else {
+      _enterMultimeter();
+    }
   }
 
   void _enterMultimeter() {
@@ -1000,6 +1014,45 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ? {_selectedPartId!}
           : const {};
       _mmStatusMessage = null;
+    });
+  }
+
+  void _handleProbeAnchorTap(ProbeAnchor? anchor) {
+    setState(() {
+      _mmStatusMessage = null;
+      if (anchor == null) {
+        _mmStatusMessage = 'روی یک سیم یا پین المان بزنید.';
+        return;
+      }
+      if (_mmRedAnchor == null) {
+        _mmRedAnchor = anchor;
+        _mmRedPin = anchor.pinRef;
+        _mmSlot = ActiveProbeSlot.black;
+      } else if (_mmBlackAnchor == null) {
+        _mmBlackAnchor = anchor;
+        _mmBlackPin = anchor.pinRef;
+      } else if (_mmSlot == ActiveProbeSlot.red) {
+        _mmRedAnchor = anchor;
+        _mmRedPin = anchor.pinRef;
+      } else {
+        _mmBlackAnchor = anchor;
+        _mmBlackPin = anchor.pinRef;
+      }
+    });
+  }
+
+  void _handleProbeAnchorDragged(ActiveProbeSlot slot, ProbeAnchor anchor) {
+    setState(() {
+      _mmStatusMessage = null;
+      if (slot == ActiveProbeSlot.red) {
+        _mmRedAnchor = anchor;
+        _mmRedPin = anchor.pinRef;
+        _mmSlot = ActiveProbeSlot.red;
+      } else {
+        _mmBlackAnchor = anchor;
+        _mmBlackPin = anchor.pinRef;
+        _mmSlot = ActiveProbeSlot.black;
+      }
     });
   }
 
@@ -1049,6 +1102,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (part != null && part.type != PartType.gnd) {
           _mmTappedPart = part;
           _mmIsWireTap = false;
+          _mmWireMarkerOffset = null;
           _mmTappedWireCurrent = null;
           _mmTappedSeriesElement = null;
           return;
@@ -1061,6 +1115,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           );
           _mmTappedPart = null;
           _mmIsWireTap = true;
+          _mmWireMarkerOffset = Offset(gx * 56.0, gy * 56.0);
           _mmTappedWireCurrent = wc.currentAtPointOnSegment(
             wireSegA,
             wireSegB,
@@ -1261,9 +1316,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onDeleteAt: _handleDeleteAt,
       onTwoPinPartPlaced: _handleTwoPinPartPlaced,
       multimeterActive: _multimeterActive,
+      isVoltageOrTheveninMeterMode:
+          _mmMode == MultimeterMode.voltage ||
+          _mmMode == MultimeterMode.thevenin,
       redProbePoint: redPt,
       blackProbePoint: blackPt,
+      redProbeAnchor: _mmRedAnchor,
+      blackProbeAnchor: _mmBlackAnchor,
+      meterWireMarkerOffset: _mmMode == MultimeterMode.current
+          ? _mmWireMarkerOffset
+          : null,
       onMultimeterTap: _handleMultimeterTap,
+      onProbeAnchorTap: _handleProbeAnchorTap,
+      onProbeAnchorDragged: _handleProbeAnchorDragged,
       onOpenMultimeter: _canOpenMultimeter
           ? (_multimeterActive ? _exitMultimeter : _enterMultimeter)
           : null,
@@ -1384,23 +1449,43 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         Positioned.fill(
           child: _buildCanvas(
             obscuredInsets: EdgeInsets.only(
-              right: _multimeterActive ? 0 : _wideDockSpace,
+              right: _wideDockSpace,
               bottom: _multimeterActive ? 190 : 0,
             ),
           ),
         ),
-        if (!_analysis.isValid)
-          Positioned(
-            top: AppSpacing.md,
-            left: 64,
-            right: 64,
-            child: Center(
-              child: _ErrorOverlayPill(
-                title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
-                onTap: () => _showErrorDetails(isWide: true),
+        Positioned(
+          top: AppSpacing.sm,
+          left: 64,
+          right: 64,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ViewTogglesCapsule(
+                showNodeBadges: _showNodeBadges,
+                showReferenceArrows: _showReferenceArrows,
+                showSmartProbe: _showSmartProbe,
+                onToggleNodeBadges: () =>
+                    setState(() => _showNodeBadges = !_showNodeBadges),
+                onToggleReferenceArrows: () => setState(
+                  () => _showReferenceArrows = !_showReferenceArrows,
+                ),
+                onToggleSmartProbe: () =>
+                    setState(() => _showSmartProbe = !_showSmartProbe),
               ),
-            ),
+              if (!_analysis.isValid) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Center(
+                  child: _ErrorOverlayPill(
+                    title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
+                    onTap: () => _showErrorDetails(isWide: true),
+                  ),
+                ),
+              ],
+            ],
           ),
+        ),
         Positioned(
           top: AppSpacing.sm,
           left: AppSpacing.sm,
@@ -1430,24 +1515,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
           ),
         ),
-        if (!_multimeterActive)
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: EditorToolbar(
-                activeTool: _activeTool,
-                direction: Axis.vertical,
-                useDialogForPalette: true,
-                onToolSelected: (tool) => setState(() => _activeTool = tool),
-              ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: EditorToolbar(
+              activeTool: _activeTool,
+              direction: Axis.vertical,
+              useDialogForPalette: true,
+              multimeterActive: _multimeterActive,
+              multimeterEnabled: _canOpenMultimeter,
+              onMultimeterTap: _handleDockMeterTap,
+              onToolSelected: _handleDockToolSelected,
             ),
           ),
+        ),
         if (_multimeterActive)
           Positioned(
             left: AppSpacing.md,
-            right: AppSpacing.md,
+            right: _wideDockSpace,
             bottom: AppSpacing.md,
             child: Center(child: _buildMultimeterCard()),
           )
@@ -1507,37 +1594,58 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             obscuredInsets: EdgeInsets.only(bottom: obscuredBottom),
           ),
         ),
-        if (!_analysis.isValid)
-          Positioned(
-            top: AppSpacing.sm,
-            left: 64,
-            right: 64,
-            child: Center(
-              child: _ErrorOverlayPill(
-                title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
-                onTap: () => _showErrorDetails(isWide: false),
+        Positioned(
+          top: AppSpacing.sm,
+          left: AppSpacing.sm,
+          right: 64,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ViewTogglesCapsule(
+                showNodeBadges: _showNodeBadges,
+                showReferenceArrows: _showReferenceArrows,
+                showSmartProbe: _showSmartProbe,
+                onToggleNodeBadges: () =>
+                    setState(() => _showNodeBadges = !_showNodeBadges),
+                onToggleReferenceArrows: () => setState(
+                  () => _showReferenceArrows = !_showReferenceArrows,
+                ),
+                onToggleSmartProbe: () =>
+                    setState(() => _showSmartProbe = !_showSmartProbe),
               ),
-            ),
+              if (!_analysis.isValid) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Center(
+                  child: _ErrorOverlayPill(
+                    title: _analysis.errorTitle ?? 'خطا در تحلیل مدار',
+                    onTap: () => _showErrorDetails(isWide: false),
+                  ),
+                ),
+              ],
+            ],
           ),
-        if (_multimeterActive)
-          Positioned(
-            left: AppSpacing.sm,
-            right: AppSpacing.sm,
-            bottom: collapsedHeight + AppSpacing.xs,
-            child: Center(child: _buildMultimeterCard()),
-          )
-        else
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: collapsedHeight,
-            child: IgnorePointer(
-              ignoring: !isSheetCollapsed,
-              child: ExcludeSemantics(
-                excluding: !isSheetCollapsed,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: collapsedHeight,
+          child: IgnorePointer(
+            ignoring: !isSheetCollapsed,
+            child: ExcludeSemantics(
+              excluding: !isSheetCollapsed,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_multimeterActive) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                      child: _buildMultimeterCard(),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                  ] else ...[
                     if (_activeTool != EditorTool.select) ...[
                       Padding(
                         padding: const EdgeInsets.symmetric(
@@ -1551,20 +1659,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       selectionCapsule,
                       const SizedBox(height: AppSpacing.xs),
                     ],
-                    Center(
-                      child: EditorToolbar(
-                        activeTool: _activeTool,
-                        direction: Axis.horizontal,
-                        useDialogForPalette: false,
-                        onToolSelected: (tool) =>
-                            setState(() => _activeTool = tool),
-                      ),
-                    ),
                   ],
-                ),
+                  Center(
+                    child: EditorToolbar(
+                      activeTool: _activeTool,
+                      direction: Axis.horizontal,
+                      useDialogForPalette: false,
+                      multimeterActive: _multimeterActive,
+                      multimeterEnabled: _canOpenMultimeter,
+                      onMultimeterTap: _handleDockMeterTap,
+                      onToolSelected: _handleDockToolSelected,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
+        ),
         Positioned(
           left: 0,
           right: 0,

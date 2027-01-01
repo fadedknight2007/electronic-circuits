@@ -166,10 +166,10 @@ String editorToolHint(EditorTool tool) {
   }
 }
 
-/// Floating capsule tool dock (`انتخاب | سیم | R | V | I | +`).
+/// Floating capsule tool dock (`انتخاب | سیم | مولتی‌متر | R | V | I | +`).
 ///
 /// Renders horizontally at the bottom on narrow viewports and vertically at
-/// the side on wide viewports. Every button is at least 48x48 dp.
+/// the side on wide viewports. Every button is strictly 48x48 dp.
 class EditorToolbar extends StatelessWidget {
   const EditorToolbar({
     super.key,
@@ -177,12 +177,18 @@ class EditorToolbar extends StatelessWidget {
     required this.onToolSelected,
     this.direction = Axis.horizontal,
     this.useDialogForPalette = false,
+    this.multimeterActive = false,
+    this.multimeterEnabled = true,
+    this.onMultimeterTap,
   });
 
   final EditorTool activeTool;
   final ValueChanged<EditorTool> onToolSelected;
   final Axis direction;
   final bool useDialogForPalette;
+  final bool multimeterActive;
+  final bool multimeterEnabled;
+  final VoidCallback? onMultimeterTap;
 
   Future<void> _openPalette(BuildContext context) async {
     final chosen = await showToolPalette(
@@ -199,40 +205,35 @@ class EditorToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final isHorizontal = direction == Axis.horizontal;
-    final moreActive = isPaletteOnlyTool(activeTool);
+    final moreActive = !multimeterActive && isPaletteOnlyTool(activeTool);
 
     final buttons = <Widget>[
       _DockButton(
         key: const Key('tool_select'),
         tooltip: 'انتخاب',
-        selected: activeTool == EditorTool.select,
+        selected: !multimeterActive && activeTool == EditorTool.select,
         onPressed: () => onToolSelected(EditorTool.select),
         child: const Icon(Icons.near_me_outlined, size: 21),
       ),
       _DockButton(
         key: const Key('tool_wire'),
         tooltip: 'سیم',
-        selected: activeTool == EditorTool.wire,
+        selected: !multimeterActive && activeTool == EditorTool.wire,
         onPressed: () => onToolSelected(EditorTool.wire),
         child: const Icon(Icons.timeline_rounded, size: 21),
       ),
-      isHorizontal
-          ? Container(
-              width: 1,
-              height: 26,
-              margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-              color: tokens.outline,
-            )
-          : Container(
-              height: 1,
-              width: 26,
-              margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-              color: tokens.outline,
-            ),
+      _DockButton(
+        key: const Key('tool_meter'),
+        tooltip: 'مولتی‌متر',
+        selected: multimeterActive,
+        dimmed: !multimeterEnabled && !multimeterActive,
+        onPressed: () => onMultimeterTap?.call(),
+        child: const Icon(Icons.electrical_services_rounded, size: 21),
+      ),
       _DockButton(
         key: const Key('tool_resistor'),
         tooltip: partTypeLabel(PartType.r),
-        selected: activeTool == EditorTool.resistor,
+        selected: !multimeterActive && activeTool == EditorTool.resistor,
         onPressed: () => onToolSelected(EditorTool.resistor),
         child: Text(
           'R',
@@ -245,7 +246,7 @@ class EditorToolbar extends StatelessWidget {
       _DockButton(
         key: const Key('tool_voltage'),
         tooltip: partTypeLabel(PartType.v),
-        selected: activeTool == EditorTool.voltageSource,
+        selected: !multimeterActive && activeTool == EditorTool.voltageSource,
         onPressed: () => onToolSelected(EditorTool.voltageSource),
         child: Text(
           'V',
@@ -258,7 +259,7 @@ class EditorToolbar extends StatelessWidget {
       _DockButton(
         key: const Key('tool_current'),
         tooltip: partTypeLabel(PartType.i),
-        selected: activeTool == EditorTool.currentSource,
+        selected: !multimeterActive && activeTool == EditorTool.currentSource,
         onPressed: () => onToolSelected(EditorTool.currentSource),
         child: Text(
           'I',
@@ -278,17 +279,23 @@ class EditorToolbar extends StatelessWidget {
       ),
     ];
 
+    final content = isHorizontal
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
+          )
+        : Column(mainAxisSize: MainAxisSize.min, children: buttons);
+
     return Container(
-      margin: const EdgeInsets.all(AppSpacing.sm),
-      padding: const EdgeInsets.all(AppSpacing.sm),
+      margin: const EdgeInsets.all(6),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(AppRadius.capsule),
+        border: Border.all(color: tokens.outline, width: 1),
         boxShadow: tokens.capsuleShadow,
       ),
-      child: isHorizontal
-          ? Row(mainAxisSize: MainAxisSize.min, children: buttons)
-          : Column(mainAxisSize: MainAxisSize.min, children: buttons),
+      child: content,
     );
   }
 }
@@ -351,11 +358,13 @@ class _DockButton extends StatelessWidget {
     required this.onPressed,
     required this.child,
     this.isAccent = false,
+    this.dimmed = false,
   });
 
   final String tooltip;
   final bool selected;
   final bool isAccent;
+  final bool dimmed;
   final VoidCallback onPressed;
   final Widget child;
 
@@ -371,29 +380,36 @@ class _DockButton extends StatelessWidget {
         ? tokens.onAccent
         : selected
         ? tokens.onEmphasis
+        : dimmed
+        ? tokens.inkMuted.withValues(alpha: 0.45)
         : tokens.ink;
 
     return Tooltip(
       message: tooltip,
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: Material(
-          color: bg,
-          shape: CircleBorder(
-            side: isAccent && selected
-                ? BorderSide(color: tokens.emphasis, width: 2.5)
-                : BorderSide.none,
-          ),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onPressed,
-            child: Center(
-              child: IconTheme(
-                data: IconThemeData(color: fg, size: 21),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(color: fg),
-                  child: child,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: tooltip,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Material(
+            color: bg,
+            shape: CircleBorder(
+              side: isAccent && selected
+                  ? BorderSide(color: tokens.emphasis, width: 2.5)
+                  : BorderSide.none,
+            ),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onPressed,
+              child: Center(
+                child: IconTheme(
+                  data: IconThemeData(color: fg, size: 21),
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(color: fg),
+                    child: child,
+                  ),
                 ),
               ),
             ),

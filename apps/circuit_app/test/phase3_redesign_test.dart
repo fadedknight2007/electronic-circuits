@@ -324,44 +324,47 @@ void main() {
     },
   );
 
-  testWidgets('7-8. Multimeter activates, hides dock/probe, restores on exit', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    '7-8. Multimeter activates from dock, hides probe, keeps dock, restores on exit',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const CircuitApp());
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(const CircuitApp());
+      await tester.pumpAndSettle();
 
-    // Open multimeter from canvas button.
-    final mmBtn = find.byKey(const Key('canvas_multimeter_button'));
-    expect(mmBtn, findsOneWidget);
-    await tester.tap(mmBtn);
-    await tester.pumpAndSettle();
+      // Open multimeter from dock button (canvas floating button was removed in Phase 4).
+      expect(find.byKey(const Key('canvas_multimeter_button')), findsNothing);
+      final mmBtn = find.byKey(const Key('tool_meter'));
+      expect(mmBtn, findsOneWidget);
+      await tester.tap(mmBtn);
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('multimeter_card')), findsOneWidget);
-    expect(find.byKey(const Key('smart_probe_card')), findsNothing);
-    expect(find.byKey(const Key('tool_resistor')), findsNothing);
+      expect(find.byKey(const Key('multimeter_card')), findsOneWidget);
+      expect(find.byKey(const Key('smart_probe_card')), findsNothing);
+      // Dock stays visible while multimeter is active.
+      expect(find.byKey(const Key('tool_resistor')), findsOneWidget);
 
-    final canvasDuring = tester.widget<SchematicCanvas>(
-      find.byType(SchematicCanvas),
-    );
-    expect(canvasDuring.multimeterActive, isTrue);
-    expect(canvasDuring.enableProbe, isFalse);
+      final canvasDuring = tester.widget<SchematicCanvas>(
+        find.byType(SchematicCanvas),
+      );
+      expect(canvasDuring.multimeterActive, isTrue);
+      expect(canvasDuring.enableProbe, isFalse);
 
-    // Exit restores toolbar & smart probe.
-    await tester.tap(find.byKey(const Key('multimeter_close')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('multimeter_card')), findsNothing);
-    expect(find.byKey(const Key('tool_resistor')), findsOneWidget);
-    final canvasAfter = tester.widget<SchematicCanvas>(
-      find.byType(SchematicCanvas),
-    );
-    expect(canvasAfter.multimeterActive, isFalse);
-    expect(canvasAfter.enableProbe, isTrue);
-  });
+      // Exit restores smart probe.
+      await tester.tap(find.byKey(const Key('multimeter_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('multimeter_card')), findsNothing);
+      expect(find.byKey(const Key('tool_resistor')), findsOneWidget);
+      final canvasAfter = tester.widget<SchematicCanvas>(
+        find.byType(SchematicCanvas),
+      );
+      expect(canvasAfter.multimeterActive, isFalse);
+      expect(canvasAfter.enableProbe, isTrue);
+    },
+  );
 
   testWidgets(
     '9. Both themes paint probes & neutral tonal buttons avoid accent',

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/grid_geometry.dart';
+import '../utils/multimeter.dart';
 import '../utils/typography.dart';
 import '../utils/wire_currents.dart';
 import 'schematic_painter.dart';
@@ -143,9 +144,15 @@ class SchematicCanvas extends StatefulWidget {
     this.onDeleteAt,
     this.onTwoPinPartPlaced,
     this.multimeterActive = false,
+    this.isVoltageOrTheveninMeterMode = false,
     this.redProbePoint,
     this.blackProbePoint,
+    this.redProbeAnchor,
+    this.blackProbeAnchor,
+    this.meterWireMarkerOffset,
     this.onMultimeterTap,
+    this.onProbeAnchorTap,
+    this.onProbeAnchorDragged,
     this.onOpenMultimeter,
     this.multimeterDisabledReason,
   });
@@ -187,8 +194,12 @@ class SchematicCanvas extends StatefulWidget {
   final void Function(PartType type, GridPoint start, GridPoint end)?
   onTwoPinPartPlaced;
   final bool multimeterActive;
+  final bool isVoltageOrTheveninMeterMode;
   final GridPoint? redProbePoint;
   final GridPoint? blackProbePoint;
+  final ProbeAnchor? redProbeAnchor;
+  final ProbeAnchor? blackProbeAnchor;
+  final Offset? meterWireMarkerOffset;
   final void Function({
     required GridPoint? point,
     required SchematicPart? part,
@@ -198,6 +209,9 @@ class SchematicCanvas extends StatefulWidget {
     required double gy,
   })?
   onMultimeterTap;
+  final ValueChanged<ProbeAnchor?>? onProbeAnchorTap;
+  final void Function(ActiveProbeSlot slot, ProbeAnchor anchor)?
+  onProbeAnchorDragged;
   final VoidCallback? onOpenMultimeter;
   final String? multimeterDisabledReason;
 
@@ -215,6 +229,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
 
   final TransformationController _transformController =
       TransformationController();
+  final GlobalKey _viewportKey = GlobalKey();
   GridPoint? _hoverPoint;
   GridPoint? _draftStart;
 
@@ -606,11 +621,25 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     final kind = details.kind;
 
     if (widget.multimeterActive) {
+      if (widget.isVoltageOrTheveninMeterMode &&
+          widget.onProbeAnchorTap != null) {
+        final scale = _currentScale;
+        final isMouse = _isMouseLike(kind);
+        final pinR = (isMouse ? 10.0 : 14.0) / scale;
+        final wireR = (isMouse ? 12.0 : 22.0) / scale;
+        final anchor = findNearestProbeAnchor(
+          schematic: widget.schematic,
+          conversion: widget.conversion,
+          geometry: geometry,
+          scenePos: pos,
+          pinRadiusScene: pinR,
+          wireRadiusScene: wireR,
+        );
+        widget.onProbeAnchorTap!(anchor);
+        return;
+      }
       final hit = _hitTest(pos, geometry, kind: kind, includePoints: true);
-      final gx =
-          geometry.minX + (pos.dx - geometry.origin.dx) / geometry.cellSize;
-      final gy =
-          geometry.minY + (pos.dy - geometry.origin.dy) / geometry.cellSize;
+      final (gx, gy) = geometry.toGridDouble(pos);
       widget.onMultimeterTap?.call(
         point: hit?.point,
         part: hit?.part,
@@ -923,12 +952,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = AppTokens.of(context);
-    final geometry = GridGeometry.forSchematic(
-      widget.schematic,
-      minCols: widget.editMode ? 14 : 12,
-      minRows: widget.editMode ? 8 : 6,
-    );
-    final canvasSize = geometry.canvasSize;
+    const geometry = GridGeometry.unbounded();
 
     final draftWirePoints =
         (widget.editMode &&
@@ -950,43 +974,60 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     _latestContentBounds = contentBounds;
 
     final activeProbe = _probe;
-    final painter = SchematicPainter(
-      schematic: widget.schematic,
-      geometry: geometry,
-      colorScheme: colorScheme,
-      nodeOfPoint: widget.nodeOfPoint,
-      solution: widget.solution,
-      selectedPartId: widget.selectedPartId,
-      highlightedPartIds: widget.highlightedPartIds,
-      highlightedNodes: widget.highlightedNodes,
-      highlightedFromStep: widget.highlightedFromStep,
-      stepHighlightColor: tokens.stepHighlight,
-      errorIds: widget.errorIds,
-      hoverPoint: _hoverPoint,
-      draftWirePoints: draftWirePoints,
-      draftPinStart: _draftStart,
-      showNodeBadges: widget.showNodeBadges,
-      showReferenceArrows: widget.showReferenceArrows,
-      editMode: widget.editMode,
-      wireColor: tokens.wire,
-      incompleteColor: tokens.warning,
-      incompleteFill: tokens.warningContainer,
-      nodeBadgeBackgroundColor: tokens.surfaceAlt,
-      nodeBadgeForegroundColor: tokens.emphasis,
-      draftColor: tokens.accent,
-      gridLineColor: tokens.outline,
-      gridDotColor: tokens.outlineStrong,
-      partValueColor: tokens.inkMuted,
-      probeWireFrom: activeProbe?.wireCurrent?.from,
-      probeWireTo: activeProbe?.wireCurrent?.to,
-      probeWireColor: tokens.accent,
-      probeNodePoint: activeProbe?.nodePoint,
-      redProbePoint: widget.multimeterActive ? widget.redProbePoint : null,
-      blackProbePoint: widget.multimeterActive ? widget.blackProbePoint : null,
-      probeRedColor: tokens.probeRed,
-      probeBlackColor: tokens.probeBlack,
-      probeHaloColor: tokens.probeHalo,
-    );
+    final redOffset = widget.multimeterActive
+        ? widget.redProbeAnchor?.toOffset(geometry)
+        : null;
+    final blackOffset = widget.multimeterActive
+        ? widget.blackProbeAnchor?.toOffset(geometry)
+        : null;
+
+    SchematicPainter buildPainter(Rect? visibleSceneRect, double scale) =>
+        SchematicPainter(
+          schematic: widget.schematic,
+          geometry: geometry,
+          colorScheme: colorScheme,
+          nodeOfPoint: widget.nodeOfPoint,
+          solution: widget.solution,
+          selectedPartId: widget.selectedPartId,
+          highlightedPartIds: widget.highlightedPartIds,
+          highlightedNodes: widget.highlightedNodes,
+          highlightedFromStep: widget.highlightedFromStep,
+          stepHighlightColor: tokens.stepHighlight,
+          errorIds: widget.errorIds,
+          hoverPoint: _hoverPoint,
+          draftWirePoints: draftWirePoints,
+          draftPinStart: _draftStart,
+          showNodeBadges: widget.showNodeBadges,
+          showReferenceArrows: widget.showReferenceArrows,
+          editMode: widget.editMode,
+          wireColor: tokens.wire,
+          incompleteColor: tokens.warning,
+          incompleteFill: tokens.warningContainer,
+          nodeBadgeBackgroundColor: tokens.surfaceAlt,
+          nodeBadgeForegroundColor: tokens.emphasis,
+          draftColor: tokens.accent,
+          gridLineColor: tokens.outline,
+          gridDotColor: tokens.outlineStrong,
+          partValueColor: tokens.inkMuted,
+          probeWireFrom: activeProbe?.wireCurrent?.from,
+          probeWireTo: activeProbe?.wireCurrent?.to,
+          probeWireColor: tokens.accent,
+          probeNodePoint: activeProbe?.nodePoint,
+          redProbePoint: widget.multimeterActive ? widget.redProbePoint : null,
+          blackProbePoint: widget.multimeterActive
+              ? widget.blackProbePoint
+              : null,
+          redProbeOffset: redOffset,
+          blackProbeOffset: blackOffset,
+          meterWireMarkerOffset: widget.multimeterActive
+              ? widget.meterWireMarkerOffset
+              : null,
+          probeRedColor: tokens.probeRed,
+          probeBlackColor: tokens.probeBlack,
+          probeHaloColor: tokens.probeHalo,
+          visibleSceneRect: visibleSceneRect,
+          viewportScale: scale,
+        );
 
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -1012,176 +1053,191 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
           }
 
           return Stack(
+            key: _viewportKey,
             children: [
               Positioned.fill(
                 child: ColoredBox(
                   color: tokens.surface,
                   child: ClipRect(
-                    child: Listener(
-                      onPointerDown: (event) => _lastPointerKind = event.kind,
+                    child: AnimatedBuilder(
+                      animation: _transformController,
+                      builder: (context, _) {
+                        final matrix = _transformController.value;
+                        final scale = _currentScale;
+                        final topLeftScene = _transformController.toScene(
+                          Offset.zero,
+                        );
+                        final botRightScene = _transformController.toScene(
+                          Offset(viewportSize.width, viewportSize.height),
+                        );
+                        final visibleRect = Rect.fromPoints(
+                          topLeftScene,
+                          botRightScene,
+                        );
+                        return CustomPaint(
+                          size: viewportSize,
+                          painter: _TransformedScenePainter(
+                            matrix: matrix,
+                            inner: buildPainter(visibleRect, scale),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: Listener(
+                  onPointerDown: (event) => _lastPointerKind = event.kind,
+                  child: MouseRegion(
+                    cursor:
+                        widget.editMode &&
+                            widget.activeTool != EditorTool.select
+                        ? SystemMouseCursors.precise
+                        : SystemMouseCursors.grab,
+                    onHover: (event) {
+                      _lastPointerKind = event.kind;
+                      final scenePos = _transformController.toScene(
+                        event.localPosition,
+                      );
+                      if (widget.editMode) {
+                        final snapped = geometry.snapToGrid(scenePos);
+                        if (snapped != _hoverPoint) {
+                          setState(() => _hoverPoint = snapped);
+                        }
+                      } else if (_canProbe) {
+                        _updateProbeAt(scenePos, geometry, kind: event.kind);
+                      }
+                    },
+                    onExit: (_) {
+                      if (widget.editMode) {
+                        setState(() => _hoverPoint = null);
+                      }
+                      if (_isMouseLike(_lastPointerKind)) {
+                        _clearProbe();
+                      }
+                    },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTapUp: (details) {
+                        final scenePos = _transformController.toScene(
+                          details.localPosition,
+                        );
+                        _handleTap(
+                          TapUpDetails(
+                            kind: details.kind,
+                            globalPosition: details.globalPosition,
+                            localPosition: scenePos,
+                          ),
+                          geometry,
+                        );
+                      },
+                      onLongPressStart: _canProbe
+                          ? (details) => _updateProbeAt(
+                              _transformController.toScene(
+                                details.localPosition,
+                              ),
+                              geometry,
+                              kind: PointerDeviceKind.touch,
+                            )
+                          : null,
+                      onLongPressMoveUpdate: _canProbe
+                          ? (details) => _updateProbeAt(
+                              _transformController.toScene(
+                                details.localPosition,
+                              ),
+                              geometry,
+                              kind: PointerDeviceKind.touch,
+                            )
+                          : null,
+                      onLongPressEnd: _canProbe
+                          ? (_) {
+                              _probeHideTimer?.cancel();
+                              _probeHideTimer = Timer(
+                                const Duration(seconds: 2),
+                                () {
+                                  if (mounted) {
+                                    setState(() => _probe = null);
+                                  }
+                                },
+                              );
+                            }
+                          : null,
                       child: InteractiveViewer(
                         transformationController: _transformController,
                         constrained: false,
-                        boundaryMargin: const EdgeInsets.all(240),
-                        minScale: math.min(0.25, fitScale),
+                        boundaryMargin: const EdgeInsets.all(double.infinity),
+                        minScale: math.min(0.05, fitScale * 0.5),
                         maxScale: 3.5,
-                        child: MouseRegion(
-                          cursor:
-                              widget.editMode &&
-                                  widget.activeTool != EditorTool.select
-                              ? SystemMouseCursors.precise
-                              : SystemMouseCursors.grab,
-                          onHover: (event) {
-                            _lastPointerKind = event.kind;
-                            if (widget.editMode) {
-                              final snapped = geometry.snapToGrid(
-                                event.localPosition,
-                              );
-                              if (snapped != _hoverPoint) {
-                                setState(() => _hoverPoint = snapped);
-                              }
-                            } else if (_canProbe) {
-                              _updateProbeAt(
-                                event.localPosition,
-                                geometry,
-                                kind: event.kind,
-                              );
-                            }
-                          },
-                          onExit: (_) {
-                            if (widget.editMode) {
-                              setState(() => _hoverPoint = null);
-                            }
-                            if (_isMouseLike(_lastPointerKind)) {
-                              _clearProbe();
-                            }
-                          },
-                          child: GestureDetector(
-                            onTapUp: (details) => _handleTap(details, geometry),
-                            onLongPressStart: _canProbe
-                                ? (details) => _updateProbeAt(
-                                    details.localPosition,
-                                    geometry,
-                                    kind: PointerDeviceKind.touch,
-                                  )
-                                : null,
-                            onLongPressMoveUpdate: _canProbe
-                                ? (details) => _updateProbeAt(
-                                    details.localPosition,
-                                    geometry,
-                                    kind: PointerDeviceKind.touch,
-                                  )
-                                : null,
-                            onLongPressEnd: _canProbe
-                                ? (_) {
-                                    _probeHideTimer?.cancel();
-                                    _probeHideTimer = Timer(
-                                      const Duration(seconds: 2),
-                                      () {
-                                        if (mounted) {
-                                          setState(() => _probe = null);
-                                        }
-                                      },
-                                    );
-                                  }
-                                : null,
-                            child: CustomPaint(
-                              size: canvasSize,
-                              painter: painter,
-                            ),
-                          ),
+                        child: SizedBox(
+                          width: hasViewport ? viewportSize.width : 1,
+                          height: hasViewport ? viewportSize.height : 1,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
+              if (widget.multimeterActive &&
+                  widget.isVoltageOrTheveninMeterMode &&
+                  widget.onProbeAnchorDragged != null)
+                AnimatedBuilder(
+                  animation: _transformController,
+                  builder: (context, _) {
+                    return Stack(
+                      children: [
+                        if (widget.blackProbeAnchor != null)
+                          _buildDraggableProbeHandle(
+                            slot: ActiveProbeSlot.black,
+                            anchor: widget.blackProbeAnchor!,
+                            geometry: geometry,
+                            dxSign: -1,
+                            semanticLabel: 'جابه‌جایی پراب منفی',
+                            key: const Key('probe_drag_black'),
+                          ),
+                        if (widget.redProbeAnchor != null)
+                          _buildDraggableProbeHandle(
+                            slot: ActiveProbeSlot.red,
+                            anchor: widget.redProbeAnchor!,
+                            geometry: geometry,
+                            dxSign: 1,
+                            semanticLabel: 'جابه‌جایی پراب مثبت',
+                            key: const Key('probe_drag_red'),
+                          ),
+                      ],
+                    );
+                  },
+                ),
               Positioned(
                 top: 8,
                 right: 8,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Material(
+                child: Material(
+                  color: tokens.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                  ),
+                  elevation: 0,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
                       color: tokens.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                      borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                      boxShadow: tokens.capsuleShadow,
+                    ),
+                    child: IconButton(
+                      tooltip: 'بازنشانی بزرگ‌نمایی',
+                      icon: Icon(
+                        Icons.fit_screen_rounded,
+                        size: 21,
+                        color: tokens.emphasis,
                       ),
-                      elevation: 0,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: tokens.surface,
-                          borderRadius: BorderRadius.circular(
-                            AppRadius.iconBox,
-                          ),
-                          boxShadow: tokens.capsuleShadow,
-                        ),
-                        child: IconButton(
-                          tooltip: 'بازنشانی بزرگ‌نمایی',
-                          icon: Icon(
-                            Icons.fit_screen_rounded,
-                            size: 21,
-                            color: tokens.emphasis,
-                          ),
-                          onPressed: _resetZoom,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                            fixedSize: const Size(48, 48),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
+                      onPressed: _resetZoom,
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        fixedSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
-                    if (widget.onOpenMultimeter != null ||
-                        widget.multimeterDisabledReason != null) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      Material(
-                        color: widget.multimeterActive
-                            ? tokens.emphasis
-                            : tokens.surface,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppRadius.iconBox,
-                          ),
-                        ),
-                        elevation: 0,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: widget.multimeterActive
-                                ? tokens.emphasis
-                                : tokens.surface,
-                            borderRadius: BorderRadius.circular(
-                              AppRadius.iconBox,
-                            ),
-                            boxShadow: tokens.capsuleShadow,
-                          ),
-                          child: IconButton(
-                            key: const Key('canvas_multimeter_button'),
-                            tooltip:
-                                widget.onOpenMultimeter == null &&
-                                    widget.multimeterDisabledReason != null
-                                ? 'مولتی‌متر (${widget.multimeterDisabledReason})'
-                                : 'مولتی‌متر',
-                            icon: Icon(
-                              Icons.electrical_services_rounded,
-                              size: 21,
-                              color: widget.multimeterActive
-                                  ? tokens.onEmphasis
-                                  : widget.onOpenMultimeter != null
-                                  ? tokens.emphasis
-                                  : tokens.inkMuted.withValues(alpha: 0.5),
-                            ),
-                            onPressed: widget.onOpenMultimeter,
-                            style: IconButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              fixedSize: const Size(48, 48),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
               if (widget.editMode && _draftStart != null)
@@ -1208,6 +1264,77 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
         },
       ),
     );
+  }
+
+  Widget _buildDraggableProbeHandle({
+    required Key key,
+    required ActiveProbeSlot slot,
+    required ProbeAnchor anchor,
+    required GridGeometry geometry,
+    required double dxSign,
+    required String semanticLabel,
+  }) {
+    final tipViewport = MatrixUtils.transformPoint(
+      _transformController.value,
+      anchor.toOffset(geometry),
+    );
+    final badgeCenter = tipViewport + Offset(dxSign * 16, -18);
+    return Positioned(
+      left: badgeCenter.dx - 24,
+      top: badgeCenter.dy - 24,
+      child: Semantics(
+        label: semanticLabel,
+        child: GestureDetector(
+          key: key,
+          behavior: HitTestBehavior.opaque,
+          onPanUpdate: (details) {
+            final box =
+                _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+            final localPos = box != null
+                ? box.globalToLocal(details.globalPosition)
+                : details.globalPosition;
+            final tipScene = _transformController.toScene(localPos);
+            final scale = _currentScale;
+            final isMouse = _isMouseLike(_lastPointerKind);
+            final pinR = (isMouse ? 10.0 : 14.0) / scale;
+            final wireR = (isMouse ? 14.0 : 28.0) / scale;
+            final candidate = findNearestProbeAnchor(
+              schematic: widget.schematic,
+              conversion: widget.conversion,
+              geometry: geometry,
+              scenePos: tipScene,
+              pinRadiusScene: pinR,
+              wireRadiusScene: wireR,
+            );
+            if (candidate != null) {
+              widget.onProbeAnchorDragged?.call(slot, candidate);
+            }
+          },
+          child: const SizedBox(width: 48, height: 48),
+        ),
+      ),
+    );
+  }
+}
+
+class _TransformedScenePainter extends CustomPainter {
+  _TransformedScenePainter({required this.matrix, required this.inner});
+
+  final Matrix4 matrix;
+  final SchematicPainter inner;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.transform(matrix.storage);
+    inner.paint(canvas, size);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TransformedScenePainter oldDelegate) {
+    return oldDelegate.matrix != matrix ||
+        oldDelegate.inner.shouldRepaint(inner);
   }
 }
 
