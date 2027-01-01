@@ -864,6 +864,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   bool get _canOpenWhatIf =>
       _analysis.isValid &&
+      _analysis.solution != null &&
       _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
 
   String? get _whatIfDisabledReason {

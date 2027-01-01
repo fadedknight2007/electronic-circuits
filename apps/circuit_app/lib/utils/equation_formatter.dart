@@ -218,6 +218,8 @@ String stepKindTitle(StepKind kind) {
   switch (kind) {
     case StepKind.reference:
       return 'انتخاب گره مرجع (زمین)';
+    case StepKind.dcSteadyState:
+      return 'حالت ماندگار DC خازن و سلف';
     case StepKind.knownVoltages:
       return 'ولتاژ گره‌های معلوم';
     case StepKind.controlVariables:
@@ -243,6 +245,8 @@ String stepKindDescription(StepKind kind) {
   switch (kind) {
     case StepKind.reference:
       return 'پتانسیل گره زمین برابر صفر ولت فرض می‌شود تا مرجع سنجش سایر گره‌ها باشد.';
+    case StepKind.dcSteadyState:
+      return 'در حالت ماندگار DC، خازن مدار باز (I = 0) و سلف اتصال کوتاه (ΔV = 0) است.';
     case StepKind.knownVoltages:
       return 'گره‌هایی که مستقیماً با منبع ولتاژ به زمین متصل‌اند مقدار ولتاژ مشخص دارند.';
     case StepKind.controlVariables:
@@ -498,14 +502,6 @@ String formatSchematicQuery(SchematicQuery query) {
       involvedIds: error.involvedIds,
     );
   }
-  if (error is ReactiveExplainNotSupported) {
-    return (
-      title: 'توضیح گام‌به‌گام پشتیبانی نمی‌شود',
-      message:
-          'تولید توضیح گام‌به‌گام برای مدارهای دارای خازن، سلف یا منبع AC هنوز پشتیبانی نمی‌شود.',
-      involvedIds: error.involvedIds,
-    );
-  }
   if (error is ExplainNotSupported) {
     return (
       title: 'توضیح گام‌به‌گام پشتیبانی نمی‌شود',
@@ -526,4 +522,141 @@ String formatSchematicQuery(SchematicQuery query) {
     message: error.toString(),
     involvedIds: const [],
   );
+}
+
+String acStepKindTitle(AcStepKind kind) {
+  switch (kind) {
+    case AcStepKind.phasorTransform:
+      return 'تبدیل به حوزه فازور و امپدانس';
+    case AcStepKind.reference:
+      return 'انتخاب گره مرجع (زمین)';
+    case AcStepKind.knownVoltages:
+      return 'ولتاژ فازوری گره‌های معلوم';
+    case AcStepKind.controlVariables:
+      return 'تعریف متغیرهای کنترلی';
+    case AcStepKind.opampIdeal:
+      return 'آپ‌امپ ایده‌آل';
+    case AcStepKind.supernode:
+      return 'شناسایی ابرگره';
+    case AcStepKind.kcl:
+      return 'قانون جریان کیرشهف (KCL فازوری)';
+    case AcStepKind.constraint:
+      return 'معادله قیدی منبع ولتاژ';
+    case AcStepKind.solution:
+      return 'دستگاه معادلات مختلط (MNA)';
+    case AcStepKind.opampOutput:
+      return 'جریان و توان خروجی آپ‌امپ';
+    case AcStepKind.results:
+      return 'نتایج نهایی فازوری';
+  }
+}
+
+String acStepKindDescription(AcStepKind kind) {
+  switch (kind) {
+    case AcStepKind.phasorTransform:
+      return 'منابع سینوسی به فازور (مقدار پیک، مرجع کسینوس) و عناصر C و L به امپدانس در فرکانس ω تبدیل می‌شوند.';
+    case AcStepKind.reference:
+      return 'فازور گره زمین برابر صفر فرض می‌شود.';
+    case AcStepKind.knownVoltages:
+      return 'گره‌هایی که مستقیماً با منبع ولتاژ به زمین متصل‌اند فازور مشخص دارند.';
+    case AcStepKind.controlVariables:
+      return 'متغیرهای کنترلی منابع وابسته در حوزه فازور بیان می‌شوند.';
+    case AcStepKind.opampIdeal:
+      return 'جریان هر دو ورودی صفر است و به‌دلیل فیدبک منفی، ولتاژ دو ورودی برابر است.';
+    case AcStepKind.supernode:
+      return 'گره‌های متصل به منبع ولتاژ شناور در یک ابرگره ادغام می‌شوند.';
+    case AcStepKind.kcl:
+      return 'مجموع مختلط جریان‌های فازوری خروجی از گره (یا ابرگره) برابر صفر است.';
+    case AcStepKind.constraint:
+      return 'اختلاف فازور دو سر منبع ولتاژ معادله قیدی را تشکیل می‌دهد.';
+    case AcStepKind.solution:
+      return 'تمام معادلات KCL و قیدی به‌صورت هم‌زمان در دستگاه مختلط حل می‌شوند.';
+    case AcStepKind.opampOutput:
+      return 'پس از یافتن فازور گره‌ها، I_out از KCL گره خروجی محاسبه می‌شود و S = −½·V_out·I_out* است.';
+    case AcStepKind.results:
+      return 'فازور ولتاژ گره‌ها، جریان شاخه‌ها و توان مختلط تمام المان‌ها محاسبه شد.';
+  }
+}
+
+String formatComplexRect(Complex z, {int significantDigits = 4}) {
+  final r = cleanZero(z.re, epsilon: 1e-12);
+  final i = cleanZero(z.im, epsilon: 1e-12);
+  if (i == 0.0) return _formatCompactNumber(r, significantDigits: significantDigits);
+  if (r == 0.0) {
+    final absI = _formatCompactNumber(i.abs(), significantDigits: significantDigits);
+    return i < 0 ? '−j$absI' : 'j$absI';
+  }
+  final rs = _formatCompactNumber(r, significantDigits: significantDigits);
+  final ims = _formatCompactNumber(i.abs(), significantDigits: significantDigits);
+  return i < 0 ? '$rs − j$ims' : '$rs + j$ims';
+}
+
+String formatComplexPolar(Complex z, {String unit = ''}) {
+  final mag = cleanZero(z.abs, epsilon: 1e-12);
+  final deg = mag == 0.0 ? 0.0 : cleanZero(z.arg * 180.0 / math.pi, epsilon: 1e-9);
+  final magStr = _formatCompactNumber(mag);
+  final degStr = _formatCompactNumber(deg);
+  return unit.isEmpty ? '$magStr∠$degStr°' : '$magStr∠$degStr° $unit';
+}
+
+String formatComplexPower(Complex s) {
+  final p = cleanZero(s.re, epsilon: 1e-12);
+  final q = cleanZero(s.im, epsilon: 1e-12);
+  final app = s.abs;
+  final pf = app < 1e-15 ? 1.0 : (p.abs() / app).clamp(0.0, 1.0);
+  final base = 'S = ${formatComplexRect(s)} VA';
+  if (q == 0.0 || p < 0.0) {
+    return '$base (PF = ${_formatCompactNumber(pf)})';
+  }
+  final lagLead = q > 0 ? 'پس‌فاز' : 'پیش‌فاز';
+  return '$base (PF = ${_formatCompactNumber(pf)} $lagLead)';
+}
+
+String formatImpedanceEntry(ImpedanceEntry entry) =>
+    'Z(${entry.elementId}) = ${formatComplexRect(entry.impedance)} Ω';
+
+String formatPhasorSourceEntry(PhasorSourceEntry entry) {
+  final unit = entry.type == ElementType.v ? 'V' : 'A';
+  return '${entry.elementId} = ${formatComplexPolar(entry.phasor, unit: unit)}';
+}
+
+String formatAcEquation(AcEquation eq) =>
+    '${_formatAcTermList(eq.left)} = ${_formatAcTermList(eq.right)}';
+
+String _formatAcTermList(List<AcTerm> terms) {
+  if (terms.isEmpty) return '0';
+  final buffer = StringBuffer();
+  for (var i = 0; i < terms.length; i++) {
+    final raw = _formatAcTerm(terms[i]);
+    if (i == 0) {
+      buffer.write(raw);
+    } else if (raw.startsWith('−')) {
+      buffer.write(' − ${raw.substring(1)}');
+    } else {
+      buffer.write(' + $raw');
+    }
+  }
+  return buffer.toString();
+}
+
+String _formatAcTerm(AcTerm term) {
+  switch (term) {
+    case AcConstantTerm(:final value):
+      return formatComplexRect(value);
+    case AcNodeVoltageTerm(:final coeff, :final node):
+      return _withComplexCoeff(coeff, 'V$node');
+    case AcUnknownCurrentTerm(:final coeff, :final elementId):
+      return _withComplexCoeff(coeff, 'I($elementId)');
+  }
+}
+
+String _withComplexCoeff(Complex coeff, String symbol) {
+  final r = cleanZero(coeff.re, epsilon: 1e-12);
+  final i = cleanZero(coeff.im, epsilon: 1e-12);
+  if (i == 0.0) {
+    if ((r - 1.0).abs() < 1e-12) return symbol;
+    if ((r + 1.0).abs() < 1e-12) return '−$symbol';
+    return '${_formatCompactNumber(r)}·$symbol';
+  }
+  return '(${formatComplexRect(coeff)})·$symbol';
 }

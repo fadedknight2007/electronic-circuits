@@ -35,6 +35,30 @@ class ExplanationPanel extends StatelessWidget {
       );
     }
 
+    if (analysis.mode == AnalysisMode.ac) {
+      final acExp = analysis.acExplanation;
+      if (acExp == null) {
+        final err = analysis.explainError;
+        final info = err != null ? describeCircuitError(err) : null;
+        return ListView(
+          key: const PageStorageKey<String>('explanation_panel_scroll'),
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            ErrorBanner(
+              title: info?.title ?? 'توضیح گام‌به‌گام در دسترس نیست',
+              message: info?.message ?? 'توضیح فازوری برای این مدار موجود نیست.',
+              involvedIds: info?.involvedIds ?? const [],
+            ),
+          ],
+        );
+      }
+      return _AcExplanationStepsList(
+        explanation: acExp,
+        groundNode: analysis.netlist?.ground ?? '0',
+        positiveFeedbackIds: analysis.positiveFeedbackIds,
+      );
+    }
+
     return ExplanationStepsList(
       steps: analysis.explanation!.steps,
       groundNode: analysis.netlist?.ground ?? '0',
@@ -83,7 +107,8 @@ class _ExplanationStepsListState extends State<ExplanationStepsList> {
     _syncKeys();
     for (var i = 0; i < widget.steps.length; i++) {
       final kind = widget.steps[i].kind;
-      if (kind == StepKind.kcl ||
+      if (kind == StepKind.dcSteadyState ||
+          kind == StepKind.kcl ||
           kind == StepKind.supernode ||
           kind == StepKind.constraint ||
           kind == StepKind.opampIdeal ||
@@ -466,6 +491,213 @@ class _TagChip extends StatelessWidget {
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
             color: color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AcExplanationStepsList extends StatelessWidget {
+  const _AcExplanationStepsList({
+    required this.explanation,
+    required this.groundNode,
+    required this.positiveFeedbackIds,
+  });
+
+  final AcExplanation explanation;
+  final String groundNode;
+  final Set<String> positiveFeedbackIds;
+
+  bool _shouldExpand(AcStepKind kind, int index) =>
+      index == 0 ||
+      kind == AcStepKind.phasorTransform ||
+      kind == AcStepKind.kcl ||
+      kind == AcStepKind.supernode ||
+      kind == AcStepKind.constraint ||
+      kind == AcStepKind.opampIdeal ||
+      kind == AcStepKind.opampOutput;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final steps = explanation.steps;
+    return ListView.separated(
+      key: const PageStorageKey<String>('ac_explanation_steps_scroll'),
+      padding: const EdgeInsets.all(14),
+      itemCount: steps.length,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+      itemBuilder: (context, index) {
+        final step = steps[index];
+        return Material(
+          color: tokens.surface,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            side: BorderSide(color: tokens.outline, width: 1.0),
+          ),
+          child: ExpansionTile(
+            key: PageStorageKey<String>('ac_explain_step_$index'),
+            initiallyExpanded: _shouldExpand(step.kind, index),
+            tilePadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: 2,
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              0,
+              AppSpacing.md,
+              AppSpacing.md,
+            ),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: CircleAvatar(
+              radius: 15,
+              backgroundColor: tokens.surfaceAlt,
+              foregroundColor: tokens.ink,
+              child: Text(
+                '${index + 1}',
+                style: engineeringTextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            title: Text(
+              acStepKindTitle(step.kind),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                color: tokens.ink,
+              ),
+            ),
+            subtitle: Text(
+              acStepKindDescription(step.kind),
+              style: TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+            ),
+            children: [
+              if (step.nodes.isNotEmpty || step.elements.isNotEmpty) ...[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final node in step.nodes)
+                        _TagChip(
+                          label: node == groundNode ? 'GND ($node)' : 'N$node',
+                          color: tokens.primary,
+                        ),
+                      for (final el in step.elements)
+                        _TagChip(label: el, color: tokens.accent),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm + 2),
+              ],
+              if (step.impedances.isNotEmpty || step.phasorSources.isNotEmpty)
+                Column(
+                  children: [
+                    for (var i = 0; i < step.impedances.length; i++)
+                      _EquationBox(
+                        key: PageStorageKey<String>(
+                          'ac_step_${index}_imp_$i',
+                        ),
+                        text: formatImpedanceEntry(step.impedances[i]),
+                        tokens: tokens,
+                      ),
+                    for (var i = 0; i < step.phasorSources.length; i++)
+                      _EquationBox(
+                        key: PageStorageKey<String>(
+                          'ac_step_${index}_src_$i',
+                        ),
+                        text: formatPhasorSourceEntry(step.phasorSources[i]),
+                        tokens: tokens,
+                      ),
+                  ],
+                ),
+              for (var eqIdx = 0; eqIdx < step.equations.length; eqIdx++)
+                _EquationBox(
+                  key: PageStorageKey<String>(
+                    'ac_explain_step_${index}_eq_$eqIdx',
+                  ),
+                  text: formatAcEquation(step.equations[eqIdx]),
+                  tokens: tokens,
+                ),
+              if (step.kind == AcStepKind.opampIdeal &&
+                  step.elements.any(positiveFeedbackIds.contains))
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: AppSpacing.xs),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                    border: Border.all(
+                      color: tokens.warning.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    'هشدار: فیدبک مثبت تشخیص داده شد؛ این جواب ریاضی در مدار واقعی پایدار نیست.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.warning,
+                    ),
+                  ),
+                ),
+              if (step.kind == AcStepKind.results)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    'فازور ولتاژ گره‌ها و توان مختلط المان‌ها محاسبه شد.',
+                    style: TextStyle(fontSize: 12.5, color: tokens.inkMuted),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EquationBox extends StatelessWidget {
+  const _EquationBox({
+    super.key,
+    required this.text,
+    required this.tokens,
+  });
+
+  final String text;
+  final AppTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.surfaceAlt,
+        borderRadius: BorderRadius.circular(AppRadius.iconBox),
+        border: Border.all(color: tokens.outline),
+      ),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: SelectableText(
+          text,
+          style: engineeringTextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: tokens.ink,
+            height: 1.4,
           ),
         ),
       ),

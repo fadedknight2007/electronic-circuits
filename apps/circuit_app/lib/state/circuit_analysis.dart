@@ -2,12 +2,19 @@ import 'package:circuit_core/circuit_core.dart';
 
 import '../utils/equation_formatter.dart';
 
+/// Operating domain of a [CircuitAnalysisResult].
+enum AnalysisMode { dc, ac }
+
 /// Holds the result of converting, solving, explaining, and answering queries
-/// for a v2 [Schematic].
+/// for a v2/v3 [Schematic].
 class CircuitAnalysisResult {
   const CircuitAnalysisResult._({
+    this.mode = AnalysisMode.dc,
     this.conversion,
     this.explanation,
+    this.acSolution,
+    this.acExplanation,
+    this.explainError,
     this.queryAnswers = const [],
     this.queryErrorTitle,
     this.queryErrorMessage,
@@ -42,6 +49,47 @@ class CircuitAnalysisResult {
         involvedIds: info.involvedIds,
         missingValueIds: missingValueIds,
         missingControlIds: missingControlIds,
+      );
+    }
+
+    final isAc = conversion.netlist.elements.any((e) => e.ac != null);
+    if (isAc) {
+      AcSolution? acSolution;
+      AcExplanation? acExplanation;
+      CircuitError? explainError;
+      String? errorTitle;
+      String? errorMessage;
+      List<String> involvedIds = const [];
+      var warnings = const <CircuitWarning>[];
+
+      try {
+        acSolution = solveAc(conversion.netlist);
+        warnings = circuitWarnings(conversion.netlist);
+      } catch (error) {
+        final info = describeCircuitError(error);
+        errorTitle = info.title;
+        errorMessage = info.message;
+        involvedIds = info.involvedIds;
+      }
+
+      if (acSolution != null) {
+        try {
+          acExplanation = explainAc(conversion.netlist);
+        } on ExplainNotSupported catch (error) {
+          explainError = error;
+        }
+      }
+
+      return CircuitAnalysisResult._(
+        mode: AnalysisMode.ac,
+        conversion: conversion,
+        acSolution: acSolution,
+        acExplanation: acExplanation,
+        explainError: explainError,
+        errorTitle: errorTitle,
+        errorMessage: errorMessage,
+        involvedIds: involvedIds,
+        warnings: warnings,
       );
     }
 
@@ -81,6 +129,7 @@ class CircuitAnalysisResult {
     }
 
     return CircuitAnalysisResult._(
+      mode: AnalysisMode.dc,
       conversion: conversion,
       explanation: explanation,
       queryAnswers: queryAnswers,
@@ -94,8 +143,12 @@ class CircuitAnalysisResult {
     );
   }
 
+  final AnalysisMode mode;
   final ConversionResult? conversion;
   final Explanation? explanation;
+  final AcSolution? acSolution;
+  final AcExplanation? acExplanation;
+  final CircuitError? explainError;
   final List<QueryAnswer> queryAnswers;
   final String? queryErrorTitle;
   final String? queryErrorMessage;
@@ -112,7 +165,9 @@ class CircuitAnalysisResult {
       if (w is PositiveFeedback) w.opampId,
   };
 
-  bool get isValid => explanation != null && conversion != null;
+  bool get isValid => mode == AnalysisMode.ac
+      ? (acSolution != null && conversion != null)
+      : (explanation != null && conversion != null);
   Solution? get solution => explanation?.solution;
   Netlist? get netlist => conversion?.netlist;
 

@@ -104,7 +104,8 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
     };
     _selectedPartId = _editableParts.first.id;
     _modifiedAnalysis = widget.baselineAnalysis;
-    if (widget.baselineAnalysis.isValid) {
+    if (widget.baselineAnalysis.isValid &&
+        widget.baselineAnalysis.solution != null) {
       _lastValidComparison = WhatIfComparison.fromResults(
         baseline: widget.baselineAnalysis,
         modified: widget.baselineAnalysis,
@@ -154,7 +155,10 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
     );
     final analysis = CircuitAnalysisResult.analyze(modifiedSchematic);
     _modifiedAnalysis = analysis;
-    if (analysis.isValid && widget.baselineAnalysis.isValid) {
+    if (analysis.isValid &&
+        analysis.solution != null &&
+        widget.baselineAnalysis.isValid &&
+        widget.baselineAnalysis.solution != null) {
       _lastValidComparison = WhatIfComparison.fromResults(
         baseline: widget.baselineAnalysis,
         modified: analysis,
