@@ -337,3 +337,183 @@ bool hasWhatIfChanges(Schematic baseline, Map<String, double> values) {
   }
   return false;
 }
+
+/// Validates a raw numeric What-If input in AC mode.
+/// - `R`, `C`, `L`: strictly `> 0`.
+/// - AC source amplitude: `>= 0`.
+/// - Dependent source gains: finite.
+({double? value, String? error}) validateAcWhatIfInput(
+  SchematicPart part,
+  String raw,
+) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return (value: null, error: 'مقدار عددی را وارد کنید.');
+  }
+  final parsed = double.tryParse(trimmed);
+  if (parsed == null || !parsed.isFinite) {
+    return (value: null, error: 'مقدار عددی نامعتبر است.');
+  }
+  if (part.ac != null && parsed < 0.0) {
+    return (value: null, error: 'دامنه پیک منبع AC نمی‌تواند منفی باشد.');
+  }
+  if ((part.type == PartType.r ||
+          part.type == PartType.c ||
+          part.type == PartType.l) &&
+      parsed <= 0.0) {
+    return (value: null, error: 'مقدار المان باید بزرگ‌تر از صفر باشد.');
+  }
+  return (value: parsed, error: null);
+}
+
+/// Returns the editable baseline scalar for [part] in AC mode (peak amplitude
+/// for AC sources, numeric value for `R`/`C`/`L`/dependent gains).
+double? acWhatIfBaselineScalar(SchematicPart part) {
+  if (part.type == PartType.gnd || part.type == PartType.opamp) return null;
+  if (part.ac != null) return part.ac!.amplitude;
+  return part.value;
+}
+
+/// Applies AC overrides immutably. For AC sources, keeps `value: null`,
+/// preserves `phaseDeg`, and preserves `acFrequency`.
+Schematic applyAcWhatIfOverrides(
+  Schematic baseline,
+  Map<String, double> overrides,
+) {
+  if (overrides.isEmpty) return baseline;
+  return Schematic(
+    version: baseline.version,
+    parts: [
+      for (final part in baseline.parts)
+        if (overrides.containsKey(part.id))
+          part.ac != null
+              ? SchematicPart(
+                  id: part.id,
+                  type: part.type,
+                  pins: part.pins,
+                  value: null,
+                  control: part.control,
+                  ac: AcSource(
+                    amplitude: overrides[part.id]!,
+                    phaseDeg: part.ac!.phaseDeg,
+                  ),
+                  confidence: part.confidence,
+                )
+              : SchematicPart(
+                  id: part.id,
+                  type: part.type,
+                  pins: part.pins,
+                  value: overrides[part.id],
+                  control: part.control,
+                  ac: null,
+                  confidence: part.confidence,
+                )
+        else
+          part,
+    ],
+    wires: baseline.wires,
+    queries: baseline.queries,
+    acFrequency: baseline.acFrequency,
+  );
+}
+
+/// Returns `true` if any AC editable parameter changed by at least
+/// [kWhatIfZeroEpsilon].
+bool hasAcWhatIfChanges(Schematic baseline, Map<String, double> values) {
+  for (final part in baseline.parts) {
+    final baseVal = acWhatIfBaselineScalar(part);
+    if (baseVal == null) continue;
+    final nextVal = values[part.id];
+    if (nextVal != null && (nextVal - baseVal).abs() >= kWhatIfZeroEpsilon) {
+      return true;
+    }
+  }
+  return false;
+}
+
+class AcNodeComparison {
+  const AcNodeComparison({
+    required this.node,
+    required this.isGround,
+    required this.before,
+    required this.after,
+  });
+
+  final String node;
+  final bool isGround;
+  final Complex before;
+  final Complex after;
+
+  bool get changed => (after - before).abs >= kWhatIfZeroEpsilon;
+}
+
+class AcBranchComparison {
+  const AcBranchComparison({
+    required this.elementId,
+    required this.type,
+    required this.currentBefore,
+    required this.currentAfter,
+    required this.powerBefore,
+    required this.powerAfter,
+  });
+
+  final String elementId;
+  final ElementType type;
+  final Complex currentBefore;
+  final Complex currentAfter;
+  final Complex powerBefore;
+  final Complex powerAfter;
+
+  bool get currentChanged =>
+      (currentAfter - currentBefore).abs >= kWhatIfZeroEpsilon;
+  bool get powerChanged => (powerAfter - powerBefore).abs >= kWhatIfZeroEpsilon;
+  bool get changed => currentChanged || powerChanged;
+}
+
+class AcWhatIfComparison {
+  const AcWhatIfComparison({
+    required this.nodeVoltages,
+    required this.branches,
+  });
+
+  factory AcWhatIfComparison.fromResults({
+    required CircuitAnalysisResult baseline,
+    required CircuitAnalysisResult modified,
+  }) {
+    final baseSol = baseline.acSolution!;
+    final modSol = modified.acSolution!;
+    final baseNet = baseline.netlist!;
+
+    final nodes = baseSol.nodeVoltages.keys.toList()
+      ..sort(WhatIfComparison._compareNodeNames);
+    final nodeVoltages = [
+      for (final node in nodes)
+        AcNodeComparison(
+          node: node,
+          isGround: node == baseNet.ground,
+          before: baseSol.nodeVoltages[node] ?? Complex.zero,
+          after: modSol.nodeVoltages[node] ?? Complex.zero,
+        ),
+    ];
+
+    final branches = [
+      for (final el in baseNet.elements)
+        AcBranchComparison(
+          elementId: el.id,
+          type: el.type,
+          currentBefore: baseSol.elementCurrents[el.id] ?? Complex.zero,
+          currentAfter: modSol.elementCurrents[el.id] ?? Complex.zero,
+          powerBefore: baseSol.elementPowers[el.id] ?? Complex.zero,
+          powerAfter: modSol.elementPowers[el.id] ?? Complex.zero,
+        ),
+    ];
+
+    return AcWhatIfComparison(
+      nodeVoltages: nodeVoltages,
+      branches: branches,
+    );
+  }
+
+  final List<AcNodeComparison> nodeVoltages;
+  final List<AcBranchComparison> branches;
+}

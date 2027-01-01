@@ -368,6 +368,117 @@ computeMultimeterVoltage({
   return (voltage: vr - vb, effectiveBlack: effectiveBlack, error: null);
 }
 
+/// Computes the AC branch voltage phasor `V(a) - V(b)` for a two-pin part, or
+/// `V(out)` for an op-amp.
+Complex? branchAcVoltageForPart(
+  SchematicPart part,
+  Map<GridPoint, String>? nodeOfPoint,
+  AcSolution? acSolution,
+) {
+  if (part.type == PartType.gnd || nodeOfPoint == null || acSolution == null) {
+    return null;
+  }
+  if (part.type == PartType.opamp) {
+    final nodeOut = nodeOfPoint[part.pins[2]];
+    return nodeOut != null ? acSolution.nodeVoltages[nodeOut] : null;
+  }
+  if (part.pins.length < 2) return null;
+  final nodeA = nodeOfPoint[part.pins[0]];
+  final nodeB = nodeOfPoint[part.pins[1]];
+  if (nodeA == null || nodeB == null) return null;
+  final va = acSolution.nodeVoltages[nodeA];
+  final vb = acSolution.nodeVoltages[nodeB];
+  if (va == null || vb == null) return null;
+  return va - vb;
+}
+
+/// Computes AC differential voltage phasor between [redPin] and [blackPin]
+/// (or ground when [blackPin] is null).
+({Complex? voltage, PinRef? effectiveBlack, String? error})
+computeMultimeterAcVoltage({
+  required Schematic schematic,
+  required ConversionResult? conversion,
+  required AcSolution? acSolution,
+  required PinRef? redPin,
+  required PinRef? blackPin,
+}) {
+  if (redPin == null) {
+    return (voltage: null, effectiveBlack: null, error: null);
+  }
+  final nodeOfPoint = conversion?.nodeOfPoint;
+  if (nodeOfPoint == null || acSolution == null) {
+    return (voltage: null, effectiveBlack: null, error: 'مدار قابل حل نیست.');
+  }
+  final effectiveBlack = blackPin ?? findGroundPinRef(schematic);
+  if (effectiveBlack == null) {
+    return (
+      voltage: null,
+      effectiveBlack: null,
+      error: 'گره زمین برای مرجع یافت نشد.',
+    );
+  }
+  final redPt = pointForPinRef(schematic, redPin);
+  final blackPt = pointForPinRef(schematic, effectiveBlack);
+  if (redPt == null || blackPt == null) {
+    return (
+      voltage: null,
+      effectiveBlack: effectiveBlack,
+      error: 'پین انتخاب‌شده معتبر نیست.',
+    );
+  }
+  final redNode = nodeOfPoint[redPt];
+  final blackNode = nodeOfPoint[blackPt];
+  if (redNode == null || blackNode == null) {
+    return (
+      voltage: null,
+      effectiveBlack: effectiveBlack,
+      error: 'این نقطه به هیچ گره نام‌گذاری‌شده‌ای متصل نیست.',
+    );
+  }
+  final vr = acSolution.nodeVoltages[redNode];
+  final vb = acSolution.nodeVoltages[blackNode];
+  if (vr == null || vb == null) {
+    return (
+      voltage: null,
+      effectiveBlack: effectiveBlack,
+      error: 'ولتاژ فازوری گره در دسترس نیست.',
+    );
+  }
+  return (voltage: vr - vb, effectiveBlack: effectiveBlack, error: null);
+}
+
+/// Solves a live AC Thevenin preview for [port] and [exclude] without mutating
+/// [schematic].
+({TheveninAcResult? result, String? errorTitle, String? errorMessage})
+solveTheveninAcPreview({
+  required Schematic schematic,
+  required PinRef plus,
+  required PinRef minus,
+  required List<String> exclude,
+}) {
+  final query = SchematicTheveninQuery([plus, minus], exclude: exclude);
+  final preview = SchematicEditor.replaceQueries(schematic, [query]);
+  final result = CircuitAnalysisResult.analyze(preview);
+  if (result.queryErrorTitle != null) {
+    return (
+      result: null,
+      errorTitle: result.queryErrorTitle,
+      errorMessage: result.queryErrorMessage,
+    );
+  }
+  if (result.acQueryAnswers.isNotEmpty) {
+    final ans = result.acQueryAnswers.first;
+    if (ans is AcTheveninAnswer) {
+      return (result: ans.result, errorTitle: null, errorMessage: null);
+    }
+  }
+  return (
+    result: null,
+    errorTitle: result.errorTitle ?? 'خطا در محاسبه معادل تونن AC',
+    errorMessage: result.errorMessage,
+  );
+}
+
 /// Solves a live Thevenin preview for [port] and [exclude] without mutating
 /// [schematic].
 ({TheveninResult? result, String? errorTitle, String? errorMessage})

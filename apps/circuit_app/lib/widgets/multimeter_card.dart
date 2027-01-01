@@ -37,9 +37,21 @@ class MultimeterCard extends StatelessWidget {
     required this.onSavePrimary,
     required this.onSaveNorton,
     required this.onClose,
+    this.isAcMode = false,
+    this.acVoltageReading,
+    this.acPartCurrent,
+    this.acPartPower,
+    this.acWireCurrent,
+    this.acTheveninResult,
   });
 
   final MultimeterMode mode;
+  final bool isAcMode;
+  final Complex? acVoltageReading;
+  final Complex? acPartCurrent;
+  final Complex? acPartPower;
+  final ComplexWireSegmentCurrent? acWireCurrent;
+  final TheveninAcResult? acTheveninResult;
   final ValueChanged<MultimeterMode> onModeChanged;
   final ActiveProbeSlot activeProbeSlot;
   final ValueChanged<ActiveProbeSlot> onActiveProbeSlotChanged;
@@ -262,6 +274,39 @@ class MultimeterCard extends StatelessWidget {
   Widget _buildReadingArea(AppTokens tokens) {
     switch (mode) {
       case MultimeterMode.voltage:
+        if (isAcMode) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildProbeSlotChips(tokens, showGroundFallback: true),
+              const SizedBox(height: AppSpacing.xs),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  acVoltageReading != null
+                      ? formatAcPhasorPolar(acVoltageReading!, 'V')
+                      : '— V',
+                  style: engineeringTextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.emphasis,
+                  ),
+                ),
+              ),
+              if (acVoltageReading != null)
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    '${formatComplexRect(acVoltageReading!, significantDigits: 3)} V • RMS ${formatAcRms(acVoltageReading!, 'V')}',
+                    style: engineeringTextStyle(
+                      fontSize: 11.5,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -282,6 +327,60 @@ class MultimeterCard extends StatelessWidget {
         );
 
       case MultimeterMode.thevenin:
+        if (isAcMode) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildProbeSlotChips(tokens, showGroundFallback: false),
+              const SizedBox(height: AppSpacing.xs),
+              if (theveninError != null)
+                Text(
+                  theveninError!,
+                  style: TextStyle(fontSize: 12, color: tokens.error),
+                )
+              else if (acTheveninResult != null) ...[
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    _MiniMetric(
+                      label: 'Vth',
+                      value: acTheveninResult!.vth == null
+                          ? 'تعریف‌نشده'
+                          : formatAcPhasorPolar(acTheveninResult!.vth!, 'V'),
+                    ),
+                    _MiniMetric(
+                      label: 'Zth',
+                      value: formatAcImpedance(acTheveninResult!.zth),
+                    ),
+                    _MiniMetric(
+                      label: 'Isc',
+                      value: acTheveninResult!.isc == null
+                          ? 'تعریف‌نشده'
+                          : formatAcPhasorPolar(acTheveninResult!.isc!, 'A'),
+                    ),
+                    if (acTheveninResult!.zLoad != null &&
+                        acTheveninResult!.pMax != null)
+                      _MiniMetric(
+                        label: 'Z_L',
+                        value: formatAcImpedance(acTheveninResult!.zLoad),
+                      ),
+                    if (acTheveninResult!.zLoad != null &&
+                        acTheveninResult!.pMax != null)
+                      _MiniMetric(
+                        label: 'P_max',
+                        value: formatPower(acTheveninResult!.pMax!),
+                      ),
+                  ],
+                ),
+              ] else
+                Text(
+                  'پین مثبت (+) و منفی (−) پورت را روی مدار لمس کنید.',
+                  style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                ),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -326,6 +425,117 @@ class MultimeterCard extends StatelessWidget {
         );
 
       case MultimeterMode.current:
+        if (isAcMode && tappedPart != null && acPartCurrent != null) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      'I(${tappedPart!.id}) = ${formatAcPhasorPolar(acPartCurrent!, 'A')}',
+                      style: engineeringTextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.emphasis,
+                      ),
+                    ),
+                  ),
+                  Directionality(
+                    textDirection: tappedPart!.type == PartType.opamp
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
+                    child: Text(
+                      tappedPart!.type == PartType.opamp
+                          ? 'خروجی از پایه‌ی out'
+                          : '(${tappedPart!.type.pinNames[0]} → ${tappedPart!.type.pinNames[1]})',
+                      style: engineeringTextStyle(
+                        fontSize: 12,
+                        color: tokens.inkMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  '${formatComplexRect(acPartCurrent!, significantDigits: 3)} A • RMS ${formatAcRms(acPartCurrent!, 'A')}',
+                  style: engineeringTextStyle(
+                    fontSize: 11.5,
+                    color: tokens.inkMuted,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        if (isAcMode && isWireTap) {
+          if (acWireCurrent == null) {
+            return Text(
+              'جریان این قطعه سیم یکتا نیست. برای ذخیره، خود المان را لمس کنید.',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: tokens.warning,
+              ),
+            );
+          }
+          final series = tappedSeriesElement;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  acWireCurrent!.isZero
+                      ? '0 A'
+                      : formatAcPhasorPolar(acWireCurrent!.current, 'A'),
+                  style: engineeringTextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.emphasis,
+                  ),
+                ),
+              ),
+              if (!acWireCurrent!.isZero)
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    '${formatComplexRect(acWireCurrent!.current, significantDigits: 3)} A • RMS ${formatAcRms(acWireCurrent!.current, 'A')}',
+                    style: engineeringTextStyle(
+                      fontSize: 11.5,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                ),
+              if (series != null)
+                Text(
+                  series.partType == PartType.opamp
+                      ? 'سری با ${series.elementId} (خروجی از پایه‌ی out)'
+                      : 'سری با ${series.elementId} (جهت مرجع: ${series.partType.pinNames[0]} → ${series.partType.pinNames[1]})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.primary,
+                  ),
+                )
+              else
+                Text(
+                  'برای ذخیره، خود المان را لمس کنید',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.warning,
+                  ),
+                ),
+            ],
+          );
+        }
         if (tappedPart != null && tappedPartCurrent != null) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -429,6 +639,63 @@ class MultimeterCard extends StatelessWidget {
         );
 
       case MultimeterMode.power:
+        if (isAcMode && tappedPart != null && acPartPower != null) {
+          final cls = classifyAcPower(acPartPower!);
+          final badgeColor = cls.isNeutral
+              ? tokens.inkMuted
+              : (cls.isSource ? tokens.success : tokens.warning);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      'S(${tappedPart!.id}) = ${formatAcPowerBreakdown(acPartPower!)}',
+                      style: engineeringTextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.emphasis,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(AppRadius.capsule),
+                    ),
+                    child: Text(
+                      cls.label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: badgeColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  '|S| = ${formatEngineering(acPartPower!.abs, 'VA', significantDigits: 3)}',
+                  style: engineeringTextStyle(
+                    fontSize: 11.5,
+                    color: tokens.inkMuted,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
         if (tappedPart != null && tappedPartPower != null) {
           final p = cleanZero(tappedPartPower!);
           final status = p.abs() < 1e-12

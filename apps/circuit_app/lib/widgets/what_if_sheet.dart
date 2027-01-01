@@ -87,24 +87,42 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
   late String _selectedPartId;
   late CircuitAnalysisResult _modifiedAnalysis;
   WhatIfComparison? _lastValidComparison;
+  AcWhatIfComparison? _lastValidAcComparison;
+
+  bool get _isAc => widget.baselineAnalysis.mode == AnalysisMode.ac;
 
   @override
   void initState() {
     super.initState();
-    _editableParts = [
-      for (final part in widget.baselineSchematic.parts)
-        if (part.type != core.PartType.gnd && part.value != null) part,
-    ];
-    _baselineValues = {for (final part in _editableParts) part.id: part.value!};
+    _editableParts = _isAc
+        ? [
+            for (final part in widget.baselineSchematic.parts)
+              if (acWhatIfBaselineScalar(part) != null) part,
+          ]
+        : [
+            for (final part in widget.baselineSchematic.parts)
+              if (part.type != core.PartType.gnd && part.value != null) part,
+          ];
+    _baselineValues = {
+      for (final part in _editableParts)
+        part.id: _isAc ? acWhatIfBaselineScalar(part)! : part.value!,
+    };
     _values = Map<String, double>.from(_baselineValues);
     _fieldErrors = {};
     _controllers = {
       for (final part in _editableParts)
-        part.id: TextEditingController(text: _formatInputValue(part.value!)),
+        part.id: TextEditingController(
+          text: _formatInputValue(_baselineValues[part.id]!),
+        ),
     };
     _selectedPartId = _editableParts.first.id;
     _modifiedAnalysis = widget.baselineAnalysis;
-    if (widget.baselineAnalysis.isValid &&
+    if (_isAc && widget.baselineAnalysis.acSolution != null) {
+      _lastValidAcComparison = AcWhatIfComparison.fromResults(
+        baseline: widget.baselineAnalysis,
+        modified: widget.baselineAnalysis,
+      );
+    } else if (widget.baselineAnalysis.isValid &&
         widget.baselineAnalysis.solution != null) {
       _lastValidComparison = WhatIfComparison.fromResults(
         baseline: widget.baselineAnalysis,
@@ -127,7 +145,9 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
   bool get _hasValidationErrors =>
       _fieldErrors.values.any((err) => err != null);
 
-  bool get _hasChanges => hasWhatIfChanges(widget.baselineSchematic, _values);
+  bool get _hasChanges => _isAc
+      ? hasAcWhatIfChanges(widget.baselineSchematic, _values)
+      : hasWhatIfChanges(widget.baselineSchematic, _values);
 
   bool get _canApply => _hasChanges && !_hasValidationErrors;
 
@@ -149,12 +169,22 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
   }
 
   void _reanalyze() {
-    final modifiedSchematic = applyWhatIfOverrides(
-      widget.baselineSchematic,
-      _values,
-    );
+    final modifiedSchematic = _isAc
+        ? applyAcWhatIfOverrides(widget.baselineSchematic, _values)
+        : applyWhatIfOverrides(widget.baselineSchematic, _values);
     final analysis = CircuitAnalysisResult.analyze(modifiedSchematic);
     _modifiedAnalysis = analysis;
+    if (_isAc) {
+      if (analysis.isValid &&
+          analysis.acSolution != null &&
+          widget.baselineAnalysis.acSolution != null) {
+        _lastValidAcComparison = AcWhatIfComparison.fromResults(
+          baseline: widget.baselineAnalysis,
+          modified: analysis,
+        );
+      }
+      return;
+    }
     if (analysis.isValid &&
         analysis.solution != null &&
         widget.baselineAnalysis.isValid &&
@@ -186,7 +216,9 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
 
   void _onTextChanged(core.SchematicPart part, String raw) {
     final normalized = normalizeNumericInput(raw);
-    final check = validateWhatIfInput(part.type, normalized);
+    final check = _isAc
+        ? validateAcWhatIfInput(part, normalized)
+        : validateWhatIfInput(part.type, normalized);
     setState(() {
       if (check.error != null) {
         // Keep the last valid numeric result and mark this field invalid.
@@ -235,7 +267,9 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
 
   void _apply() {
     if (!_canApply) return;
-    final updated = applyWhatIfOverrides(widget.baselineSchematic, _values);
+    final updated = _isAc
+        ? applyAcWhatIfOverrides(widget.baselineSchematic, _values)
+        : applyWhatIfOverrides(widget.baselineSchematic, _values);
     Navigator.of(context).pop(updated);
   }
 
@@ -393,7 +427,9 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
     final baseVal = _baselineValues[part.id]!;
     final currentVal = _values[part.id]!;
     final fieldError = _fieldErrors[part.id];
-    final roleLabel = whatIfValueLabel(part.type);
+    final roleLabel = part.ac != null
+        ? 'دامنه پیک AC'
+        : whatIfValueLabel(part.type);
     final unit = formatPartUnit(part.type);
     final sliderAvailable = canUseWhatIfSlider(baseVal);
     final sliderExp = whatIfSliderFromValue(baseVal, currentVal);
@@ -659,6 +695,124 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
         title: _modifiedAnalysis.errorTitle ?? 'خطا در حل مدار تغییریافته',
         message: _modifiedAnalysis.errorMessage ?? '',
         involvedIds: _modifiedAnalysis.involvedIds,
+      );
+    }
+
+    if (_isAc) {
+      final acCmp = _lastValidAcComparison;
+      if (acCmp == null) {
+        return ErrorBanner(
+          title: widget.baselineAnalysis.errorTitle ?? 'مدار پایه قابل حل نیست',
+          message: widget.baselineAnalysis.errorMessage ?? '',
+          involvedIds: widget.baselineAnalysis.involvedIds,
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SectionTitle(title: 'ولتاژ فازوری گره‌ها (قبل و بعد)'),
+          const SizedBox(height: 6),
+          for (final row in acCmp.nodeVoltages)
+            Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: row.changed
+                    ? tokens.primary.withValues(alpha: 0.08)
+                    : tokens.surface,
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                border: Border.all(
+                  color: row.changed ? tokens.primary.withValues(alpha: 0.4) : tokens.outline,
+                ),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      row.isGround ? 'GND (${row.node})' : 'N${row.node}',
+                      style: engineeringTextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.primary,
+                      ),
+                    ),
+                  ),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '${formatAcPhasorPolar(row.before, 'V')} → ${formatAcPhasorPolar(row.after, 'V')}',
+                      style: engineeringTextStyle(
+                        fontSize: 12,
+                        fontWeight: row.changed ? FontWeight.w700 : FontWeight.w500,
+                        color: row.changed ? tokens.emphasis : tokens.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 12),
+          _SectionTitle(title: 'جریان و توان مختلط شاخه‌ها (قبل و بعد)'),
+          const SizedBox(height: 6),
+          for (final br in acCmp.branches)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: br.changed
+                    ? tokens.primary.withValues(alpha: 0.06)
+                    : tokens.surface,
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                border: Border.all(
+                  color: br.changed ? tokens.primary.withValues(alpha: 0.35) : tokens.outline,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '${br.elementId} (${br.type.jsonName})',
+                      style: engineeringTextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      'I: ${formatAcPhasorPolar(br.currentBefore, 'A')} → ${formatAcPhasorPolar(br.currentAfter, 'A')}',
+                      style: engineeringTextStyle(
+                        fontSize: 11.5,
+                        fontWeight: br.currentChanged ? FontWeight.w700 : FontWeight.w500,
+                        color: br.currentChanged ? tokens.primary : tokens.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      'P: ${formatEngineering(br.powerBefore.re, 'W', significantDigits: 3)} → ${formatEngineering(br.powerAfter.re, 'W', significantDigits: 3)}  •  Q: ${formatEngineering(br.powerBefore.im, 'var', significantDigits: 3)} → ${formatEngineering(br.powerAfter.im, 'var', significantDigits: 3)}',
+                      style: engineeringTextStyle(
+                        fontSize: 11,
+                        color: tokens.inkMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       );
     }
 

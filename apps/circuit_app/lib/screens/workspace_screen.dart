@@ -95,6 +95,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Offset? _mmWireMarkerOffset;
   SchematicPart? _mmTappedPart;
   WireSegmentCurrent? _mmTappedWireCurrent;
+  ComplexWireSegmentCurrent? _mmTappedAcWireCurrent;
   SeriesWireElement? _mmTappedSeriesElement;
   bool _mmIsWireTap = false;
   Set<String> _mmExcludedIds = const {};
@@ -879,18 +880,28 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  bool get _canOpenWhatIf =>
-      _analysis.isValid &&
-      _analysis.solution != null &&
-      _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
+  bool get _canOpenWhatIf {
+    if (!_analysis.isValid) return false;
+    if (_analysis.mode == AnalysisMode.ac) {
+      return _analysis.acSolution != null &&
+          _schematic.parts.any(
+            (p) => p.type != PartType.gnd && p.type != PartType.opamp && (p.value != null || p.ac != null),
+          );
+    }
+    return _analysis.solution != null &&
+        _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
+  }
 
   String? get _whatIfDisabledReason {
     if (!_analysis.isValid) {
       return _analysis.errorTitle ?? 'مدار پایه قابل حل نیست.';
     }
-    if (!_schematic.parts.any(
-      (p) => p.type != PartType.gnd && p.value != null,
-    )) {
+    final hasEditable = _analysis.mode == AnalysisMode.ac
+        ? _schematic.parts.any(
+            (p) => p.type != PartType.gnd && p.type != PartType.opamp && (p.value != null || p.ac != null),
+          )
+        : _schematic.parts.any((p) => p.type != PartType.gnd && p.value != null);
+    if (!hasEditable) {
       return 'هیچ المان عددی برای مقایسه وجود ندارد.';
     }
     return null;
@@ -1020,7 +1031,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   bool get _canOpenMultimeter =>
-      _analysis.isValid && _analysis.solution != null;
+      _analysis.isValid &&
+      (_analysis.solution != null || _analysis.acSolution != null);
 
   String? get _multimeterDisabledReason {
     if (!_analysis.isValid || _analysis.solution == null) {
@@ -1038,6 +1050,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _mmSlot = ActiveProbeSlot.red;
     _mmTappedPart = null;
     _mmTappedWireCurrent = null;
+    _mmTappedAcWireCurrent = null;
     _mmTappedSeriesElement = null;
     _mmIsWireTap = false;
     _mmExcludedIds = const {};
@@ -1156,7 +1169,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }) {
     final conv = _analysis.conversion;
     final sol = _analysis.solution;
-    if (conv == null || sol == null) return;
+    final acSol = _analysis.acSolution;
+    if (conv == null || (sol == null && acSol == null)) return;
 
     setState(() {
       _mmStatusMessage = null;
@@ -1197,30 +1211,53 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           _mmIsWireTap = false;
           _mmWireMarkerOffset = null;
           _mmTappedWireCurrent = null;
+          _mmTappedAcWireCurrent = null;
           _mmTappedSeriesElement = null;
           return;
         }
         if (wireSegA != null && wireSegB != null) {
-          final wc = WireCurrents.compute(
-            schematic: _schematic,
-            conversion: conv,
-            solution: sol,
-          );
           _mmTappedPart = null;
           _mmIsWireTap = true;
           _mmWireMarkerOffset = Offset(56.0 + gx * 56.0, 56.0 + gy * 56.0);
-          _mmTappedWireCurrent = wc.currentAtPointOnSegment(
-            wireSegA,
-            wireSegB,
-            gx,
-            gy,
-          );
-          _mmTappedSeriesElement = wc.seriesElementAtPointOnSegment(
-            wireSegA,
-            wireSegB,
-            gx,
-            gy,
-          );
+          if (acSol != null) {
+            final cwc = computeComplexWireCurrents(
+              schematic: _schematic,
+              conversion: conv,
+              solution: acSol,
+            );
+            _mmTappedWireCurrent = null;
+            _mmTappedAcWireCurrent = cwc.currentAtPointOnSegment(
+              wireSegA,
+              wireSegB,
+              gx,
+              gy,
+            );
+            _mmTappedSeriesElement = cwc.seriesElementAtPointOnSegment(
+              wireSegA,
+              wireSegB,
+              gx,
+              gy,
+            );
+          } else if (sol != null) {
+            final wc = WireCurrents.compute(
+              schematic: _schematic,
+              conversion: conv,
+              solution: sol,
+            );
+            _mmTappedAcWireCurrent = null;
+            _mmTappedWireCurrent = wc.currentAtPointOnSegment(
+              wireSegA,
+              wireSegB,
+              gx,
+              gy,
+            );
+            _mmTappedSeriesElement = wc.seriesElementAtPointOnSegment(
+              wireSegA,
+              wireSegB,
+              gx,
+              gy,
+            );
+          }
           return;
         }
         _mmStatusMessage = 'یک المان یا سیم را لمس کنید.';
@@ -1232,6 +1269,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           _mmTappedPart = part;
           _mmIsWireTap = false;
           _mmTappedWireCurrent = null;
+          _mmTappedAcWireCurrent = null;
           _mmTappedSeriesElement = null;
           return;
         }
@@ -1252,7 +1290,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           return SchematicCurrentQuery(_mmTappedPart!.id);
         }
         if (_mmIsWireTap &&
-            _mmTappedWireCurrent != null &&
+            (_mmTappedWireCurrent != null || _mmTappedAcWireCurrent != null) &&
             _mmTappedSeriesElement != null) {
           return SchematicCurrentQuery(_mmTappedSeriesElement!.elementId);
         }
@@ -1299,7 +1337,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget _buildMultimeterCard() {
     final conv = _analysis.conversion;
     final sol = _analysis.solution;
-    final vInfo = _mmMode == MultimeterMode.voltage
+    final acSol = _analysis.acSolution;
+    final isAc = _analysis.mode == AnalysisMode.ac && acSol != null;
+
+    final vInfo = _mmMode == MultimeterMode.voltage && !isAc
         ? computeMultimeterVoltage(
             schematic: _schematic,
             conversion: conv,
@@ -1309,21 +1350,46 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           )
         : (voltage: null, effectiveBlack: null, error: null);
 
+    final acVInfo = _mmMode == MultimeterMode.voltage && isAc
+        ? computeMultimeterAcVoltage(
+            schematic: _schematic,
+            conversion: conv,
+            acSolution: acSol,
+            redPin: _mmRedPin,
+            blackPin: _mmBlackPin,
+          )
+        : (voltage: null, effectiveBlack: null, error: null);
+
+    final excludeList = _schematic.parts
+        .where(
+          (p) => p.type != PartType.gnd && _mmExcludedIds.contains(p.id),
+        )
+        .map((p) => p.id)
+        .toList(growable: false);
+
     final thPreview =
         _mmMode == MultimeterMode.thevenin &&
+            !isAc &&
             _mmRedPin != null &&
             _mmBlackPin != null
         ? solveTheveninPreview(
             schematic: _schematic,
             plus: _mmRedPin!,
             minus: _mmBlackPin!,
-            exclude: _schematic.parts
-                .where(
-                  (p) =>
-                      p.type != PartType.gnd && _mmExcludedIds.contains(p.id),
-                )
-                .map((p) => p.id)
-                .toList(growable: false),
+            exclude: excludeList,
+          )
+        : (result: null, errorTitle: null, errorMessage: null);
+
+    final acThPreview =
+        _mmMode == MultimeterMode.thevenin &&
+            isAc &&
+            _mmRedPin != null &&
+            _mmBlackPin != null
+        ? solveTheveninAcPreview(
+            schematic: _schematic,
+            plus: _mmRedPin!,
+            minus: _mmBlackPin!,
+            exclude: excludeList,
           )
         : (result: null, errorTitle: null, errorMessage: null);
 
@@ -1333,11 +1399,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     ];
 
     final canSave = _mmMode == MultimeterMode.thevenin
-        ? (_mmRedPin != null && _mmBlackPin != null && thPreview.result != null)
+        ? (_mmRedPin != null &&
+              _mmBlackPin != null &&
+              (isAc ? acThPreview.result != null : thPreview.result != null))
         : _buildMultimeterQuery() != null;
 
     return MultimeterCard(
       mode: _mmMode,
+      isAcMode: isAc,
       onModeChanged: (mode) => setState(() {
         _mmMode = mode;
         _mmStatusMessage = null;
@@ -1346,8 +1415,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onActiveProbeSlotChanged: (slot) => setState(() => _mmSlot = slot),
       redPin: _mmRedPin,
       blackPin: _mmBlackPin,
-      effectiveBlackPin: vInfo.effectiveBlack,
+      effectiveBlackPin: isAc ? acVInfo.effectiveBlack : vInfo.effectiveBlack,
       voltageReading: vInfo.voltage,
+      acVoltageReading: acVInfo.voltage,
       tappedPart: _mmTappedPart,
       tappedPartCurrent: _mmTappedPart != null
           ? sol?.elementCurrents[_mmTappedPart!.id]
@@ -1355,11 +1425,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       tappedPartPower: _mmTappedPart != null
           ? sol?.elementPowers[_mmTappedPart!.id]
           : null,
+      acPartCurrent: _mmTappedPart != null
+          ? acSol?.elementCurrents[_mmTappedPart!.id]
+          : null,
+      acPartPower: _mmTappedPart != null
+          ? acSol?.elementPowers[_mmTappedPart!.id]
+          : null,
       tappedWireCurrent: _mmTappedWireCurrent,
+      acWireCurrent: _mmTappedAcWireCurrent,
       tappedSeriesElement: _mmTappedSeriesElement,
       isWireTap: _mmIsWireTap,
       theveninResult: thPreview.result,
-      theveninError: thPreview.errorMessage ?? thPreview.errorTitle,
+      acTheveninResult: acThPreview.result,
+      theveninError: isAc
+          ? (acThPreview.errorMessage ?? acThPreview.errorTitle)
+          : (thPreview.errorMessage ?? thPreview.errorTitle),
       elementOptions: elementOptions,
       excludedIds: _mmExcludedIds,
       onToggleExclude: (id) => setState(() {
@@ -1367,7 +1447,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (!next.add(id)) next.remove(id);
         _mmExcludedIds = next;
       }),
-      statusMessage: _mmStatusMessage ?? vInfo.error,
+      statusMessage: _mmStatusMessage ?? (isAc ? acVInfo.error : vInfo.error),
       canSavePrimary: canSave,
       onClearProbes: () => setState(_clearMultimeterProbes),
       onSavePrimary: () => _saveMultimeterQuery(norton: false),
@@ -1389,6 +1469,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       conversion: _analysis.conversion,
       nodeOfPoint: _analysis.conversion?.nodeOfPoint,
       solution: _analysis.solution,
+      acSolution: _analysis.acSolution,
+      showWireCurrents:
+          _analysis.mode == AnalysisMode.ac && _showReferenceArrows,
       selectedPartId: _multimeterActive ? null : _selectedPartId,
       highlightedPartIds: _multimeterActive ? const {} : _highlightedPartIds,
       highlightedNodes: _multimeterActive ? const {} : _highlightedNodes,
