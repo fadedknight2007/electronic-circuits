@@ -222,7 +222,9 @@ void main() {
         );
         expect(origR1.value, equals(2000));
 
-        // Open What-If dialog from ResultsPanel.
+        // Open What-If dialog from AskPanel.
+        await tester.tap(find.text('پرسش و What-If'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('مقایسه (قبل و بعد)'));
         await tester.pumpAndSettle();
 
@@ -459,6 +461,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ErrorBanner), findsWidgets);
+      await tester.tap(find.text('پرسش و What-If'));
+      await tester.pumpAndSettle();
       final whatIfButton = find.widgetWithText(
         FilledButton,
         'مقایسه (قبل و بعد)',

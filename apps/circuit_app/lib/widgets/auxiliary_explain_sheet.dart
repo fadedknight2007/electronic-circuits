@@ -1,6 +1,7 @@
 import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/typography.dart';
 import 'error_banner.dart';
@@ -23,6 +24,11 @@ Future<void> showAuxiliaryExplainSheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadius.sheet),
+      ),
+    ),
     constraints: const BoxConstraints(maxWidth: 620),
     builder: (context) =>
         _AuxiliaryExplainSheet(kind: kind, result: result, port: port),
@@ -42,7 +48,7 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = AppTokens.of(context);
 
     final Netlist netlist;
     final String title;
@@ -96,28 +102,35 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 10),
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: tokens.primary,
+                      borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                    ),
+                    alignment: Alignment.center,
                     child: Icon(
                       Icons.school_outlined,
-                      size: 22,
-                      color: colorScheme.primary,
+                      size: 20,
+                      color: tokens.onPrimary,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm + 2),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w700,
+                            color: tokens.ink,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -125,32 +138,35 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                           subtitle,
                           style: TextStyle(
                             fontSize: 12,
-                            color: colorScheme.onSurfaceVariant,
+                            color: tokens.inkMuted,
                             height: 1.4,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: AppSpacing.sm),
                         Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.xs + 2,
                           children: [
                             Directionality(
                               textDirection: TextDirection.ltr,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
+                                  horizontal: 10,
+                                  vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: colorScheme.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(6),
+                                  color: tokens.surfaceAlt,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.capsule,
+                                  ),
+                                  border: Border.all(color: tokens.outline),
                                 ),
                                 child: Text(
                                   'port (${port[0]}, ${port[1]})',
                                   style: engineeringTextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
-                                    color: colorScheme.onSecondaryContainer,
+                                    color: tokens.ink,
                                   ),
                                 ),
                               ),
@@ -159,14 +175,16 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                               textDirection: TextDirection.ltr,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
+                                  horizontal: 10,
+                                  vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
                                   color: explanation != null
-                                      ? colorScheme.primaryContainer
-                                      : colorScheme.errorContainer,
-                                  borderRadius: BorderRadius.circular(6),
+                                      ? tokens.primary.withValues(alpha: 0.12)
+                                      : tokens.error.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.capsule,
+                                  ),
                                 ),
                                 child: Text(
                                   '$metricLabel = $metricValue',
@@ -174,8 +192,8 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
                                     color: explanation != null
-                                        ? colorScheme.onPrimaryContainer
-                                        : colorScheme.onErrorContainer,
+                                        ? tokens.primary
+                                        : tokens.error,
                                   ),
                                 ),
                               ),
@@ -187,13 +205,16 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                   ),
                   IconButton(
                     tooltip: 'بستن',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
                     icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: tokens.outline),
             if (explanation != null)
               Flexible(
                 child: ExplanationStepsList(
@@ -203,7 +224,7 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
               )
             else
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -213,16 +234,18 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                       message: '${errorInfo!.title}: ${errorInfo.message}',
                       involvedIds: errorInfo.involvedIds,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.md),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: FilledButton.tonal(
                         style: FilledButton.styleFrom(
-                          backgroundColor: colorScheme.secondaryContainer,
-                          foregroundColor: colorScheme.onSecondaryContainer,
+                          backgroundColor: tokens.surfaceAlt,
+                          foregroundColor: tokens.ink,
+                          minimumSize: const Size(48, 48),
                           textStyle: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                            fontFamily: kPersianFontFamily,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         onPressed: () => Navigator.of(context).pop(),

@@ -142,6 +142,12 @@ class SchematicCanvas extends StatefulWidget {
     this.onWireCompleted,
     this.onDeleteAt,
     this.onTwoPinPartPlaced,
+    this.multimeterActive = false,
+    this.redProbePoint,
+    this.blackProbePoint,
+    this.onMultimeterTap,
+    this.onOpenMultimeter,
+    this.multimeterDisabledReason,
   });
 
   final Schematic schematic;
@@ -180,6 +186,20 @@ class SchematicCanvas extends StatefulWidget {
   onDeleteAt;
   final void Function(PartType type, GridPoint start, GridPoint end)?
   onTwoPinPartPlaced;
+  final bool multimeterActive;
+  final GridPoint? redProbePoint;
+  final GridPoint? blackProbePoint;
+  final void Function({
+    required GridPoint? point,
+    required SchematicPart? part,
+    required GridPoint? wireSegA,
+    required GridPoint? wireSegB,
+    required double gx,
+    required double gy,
+  })?
+  onMultimeterTap;
+  final VoidCallback? onOpenMultimeter;
+  final String? multimeterDisabledReason;
 
   @override
   State<SchematicCanvas> createState() => _SchematicCanvasState();
@@ -230,7 +250,8 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     if (oldWidget.schematic != widget.schematic ||
         oldWidget.conversion != widget.conversion ||
         oldWidget.solution != widget.solution ||
-        oldWidget.enableProbe != widget.enableProbe) {
+        oldWidget.enableProbe != widget.enableProbe ||
+        oldWidget.multimeterActive != widget.multimeterActive) {
       _clearProbe();
       _recomputeWireCurrents();
     }
@@ -455,6 +476,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   }
 
   bool get _canProbe =>
+      !widget.multimeterActive &&
       widget.enableProbe &&
       widget.activeTool == EditorTool.select &&
       widget.solution != null;
@@ -582,6 +604,23 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     final pos = details.localPosition;
     final snapped = geometry.snapToGrid(pos);
     final kind = details.kind;
+
+    if (widget.multimeterActive) {
+      final hit = _hitTest(pos, geometry, kind: kind, includePoints: true);
+      final gx =
+          geometry.minX + (pos.dx - geometry.origin.dx) / geometry.cellSize;
+      final gy =
+          geometry.minY + (pos.dy - geometry.origin.dy) / geometry.cellSize;
+      widget.onMultimeterTap?.call(
+        point: hit?.point,
+        part: hit?.part,
+        wireSegA: hit?.wireSegA,
+        wireSegB: hit?.wireSegB,
+        gx: gx,
+        gy: gy,
+      );
+      return;
+    }
 
     if (!widget.editMode || widget.activeTool == EditorTool.select) {
       // Allow tapping parts & wires cleanly (exclude points only when a part
@@ -942,6 +981,11 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       probeWireTo: activeProbe?.wireCurrent?.to,
       probeWireColor: tokens.accent,
       probeNodePoint: activeProbe?.nodePoint,
+      redProbePoint: widget.multimeterActive ? widget.redProbePoint : null,
+      blackProbePoint: widget.multimeterActive ? widget.blackProbePoint : null,
+      probeRedColor: tokens.probeRed,
+      probeBlackColor: tokens.probeBlack,
+      probeHaloColor: tokens.probeHalo,
     );
 
     return Directionality(
@@ -1055,33 +1099,89 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
               Positioned(
                 top: 8,
                 right: 8,
-                child: Material(
-                  color: tokens.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.iconBox),
-                  ),
-                  elevation: 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Material(
                       color: tokens.surface,
-                      borderRadius: BorderRadius.circular(AppRadius.iconBox),
-                      boxShadow: tokens.capsuleShadow,
-                    ),
-                    child: IconButton(
-                      tooltip: 'بازنشانی بزرگ‌نمایی',
-                      icon: Icon(
-                        Icons.fit_screen_rounded,
-                        size: 21,
-                        color: tokens.emphasis,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.iconBox),
                       ),
-                      onPressed: _resetZoom,
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                        fixedSize: const Size(48, 48),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      elevation: 0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.iconBox,
+                          ),
+                          boxShadow: tokens.capsuleShadow,
+                        ),
+                        child: IconButton(
+                          tooltip: 'بازنشانی بزرگ‌نمایی',
+                          icon: Icon(
+                            Icons.fit_screen_rounded,
+                            size: 21,
+                            color: tokens.emphasis,
+                          ),
+                          onPressed: _resetZoom,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            fixedSize: const Size(48, 48),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    if (widget.onOpenMultimeter != null ||
+                        widget.multimeterDisabledReason != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Material(
+                        color: widget.multimeterActive
+                            ? tokens.emphasis
+                            : tokens.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.iconBox,
+                          ),
+                        ),
+                        elevation: 0,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: widget.multimeterActive
+                                ? tokens.emphasis
+                                : tokens.surface,
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.iconBox,
+                            ),
+                            boxShadow: tokens.capsuleShadow,
+                          ),
+                          child: IconButton(
+                            key: const Key('canvas_multimeter_button'),
+                            tooltip:
+                                widget.onOpenMultimeter == null &&
+                                    widget.multimeterDisabledReason != null
+                                ? 'مولتی‌متر (${widget.multimeterDisabledReason})'
+                                : 'مولتی‌متر',
+                            icon: Icon(
+                              Icons.electrical_services_rounded,
+                              size: 21,
+                              color: widget.multimeterActive
+                                  ? tokens.onEmphasis
+                                  : widget.onOpenMultimeter != null
+                                  ? tokens.emphasis
+                                  : tokens.inkMuted.withValues(alpha: 0.5),
+                            ),
+                            onPressed: widget.onOpenMultimeter,
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              fixedSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (widget.editMode && _draftStart != null)

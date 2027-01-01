@@ -21,16 +21,16 @@ class ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final tokens = AppTokens.of(context);
     final warningColor = tokens.warning;
+    final errorColor = tokens.error;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(AppSpacing.md + 2),
       decoration: BoxDecoration(
-        color: colorScheme.errorContainer.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.error.withValues(alpha: 0.45)),
+        color: errorColor.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        border: Border.all(color: errorColor.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -38,17 +38,13 @@ class ErrorBanner extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.error_outline_rounded,
-                color: colorScheme.error,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
+              Icon(Icons.error_outline_rounded, color: errorColor, size: 20),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   title,
                   style: TextStyle(
-                    color: colorScheme.onErrorContainer,
+                    color: tokens.ink,
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
                   ),
@@ -59,11 +55,7 @@ class ErrorBanner extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             message,
-            style: TextStyle(
-              color: colorScheme.onErrorContainer,
-              fontSize: 13,
-              height: 1.45,
-            ),
+            style: TextStyle(color: tokens.ink, fontSize: 13, height: 1.45),
           ),
           if (involvedIds.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -80,10 +72,10 @@ class ErrorBanner extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: colorScheme.surface.withValues(alpha: 0.8),
+                        color: tokens.surface,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: colorScheme.error.withValues(alpha: 0.35),
+                          color: errorColor.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Text(
@@ -91,7 +83,7 @@ class ErrorBanner extends StatelessWidget {
                         style: engineeringTextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: colorScheme.error,
+                          color: errorColor,
                         ),
                       ),
                     ),
@@ -105,7 +97,7 @@ class ErrorBanner extends StatelessWidget {
               Text(
                 secondaryLabel!,
                 style: TextStyle(
-                  color: colorScheme.onErrorContainer,
+                  color: tokens.ink,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),

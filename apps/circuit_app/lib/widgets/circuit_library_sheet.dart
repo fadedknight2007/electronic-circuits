@@ -1,6 +1,7 @@
 import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/sample_circuits.dart';
 import '../state/circuit_library_store.dart';
 import '../theme/app_tokens.dart';
 import '../utils/typography.dart';
@@ -242,6 +243,8 @@ Future<LoadedCircuit?> showCircuitLibrarySheet(
   required ValueChanged<SavedCircuitEntry> onRenamed,
   required ValueChanged<String> onDeleted,
   VoidCallback? onImportExportJson,
+  List<CircuitPreset>? samples,
+  ValueChanged<int>? onSampleSelected,
 }) {
   final isWide = MediaQuery.sizeOf(context).width >= 840;
   final child = _CircuitLibraryContent(
@@ -254,6 +257,8 @@ Future<LoadedCircuit?> showCircuitLibrarySheet(
     onRenamed: onRenamed,
     onDeleted: onDeleted,
     onImportExportJson: onImportExportJson,
+    samples: samples,
+    onSampleSelected: onSampleSelected,
     isDialog: isWide,
   );
 
@@ -297,6 +302,8 @@ class _CircuitLibraryContent extends StatefulWidget {
     required this.onRenamed,
     required this.onDeleted,
     this.onImportExportJson,
+    this.samples,
+    this.onSampleSelected,
     required this.isDialog,
   });
 
@@ -309,6 +316,8 @@ class _CircuitLibraryContent extends StatefulWidget {
   final ValueChanged<SavedCircuitEntry> onRenamed;
   final ValueChanged<String> onDeleted;
   final VoidCallback? onImportExportJson;
+  final List<CircuitPreset>? samples;
+  final ValueChanged<int>? onSampleSelected;
   final bool isDialog;
 
   @override
@@ -686,26 +695,62 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
-              : _entries.isEmpty
-              ? _buildEmptyState(colorScheme)
-              : ListView.separated(
+              : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  itemCount: _entries.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final entry = _entries[index];
-                    final isActive = !entry.isCorrupt && entry.id == _activeId;
-                    return _LibraryEntryCard(
-                      entry: entry,
-                      isActive: isActive,
-                      hasUnsavedChanges: isActive && _hasUnsavedChanges,
-                      busy: _busy,
-                      onOpen: () => _openEntry(entry),
-                      onRename: () => _renameEntry(entry),
-                      onDuplicate: () => _duplicateEntry(entry),
-                      onDelete: () => _deleteEntry(entry),
-                    );
-                  },
+                  children: [
+                    if (widget.samples != null &&
+                        widget.samples!.isNotEmpty) ...[
+                      Text(
+                        'مدارهای نمونه',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: tokens.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (var i = 0; i < widget.samples!.length; i++) ...[
+                        _SampleEntryCard(
+                          preset: widget.samples![i],
+                          onTap: widget.onSampleSelected == null
+                              ? null
+                              : () {
+                                  final cb = widget.onSampleSelected!;
+                                  Navigator.of(context).pop();
+                                  cb(i);
+                                },
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      const SizedBox(height: 12),
+                      Text(
+                        'مدارهای ذخیره‌شده',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: tokens.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_entries.isEmpty)
+                      _buildEmptyState(colorScheme)
+                    else
+                      for (final entry in _entries) ...[
+                        _LibraryEntryCard(
+                          entry: entry,
+                          isActive: !entry.isCorrupt && entry.id == _activeId,
+                          hasUnsavedChanges:
+                              !entry.isCorrupt &&
+                              entry.id == _activeId &&
+                              _hasUnsavedChanges,
+                          busy: _busy,
+                          onOpen: () => _openEntry(entry),
+                          onRename: () => _renameEntry(entry),
+                          onDuplicate: () => _duplicateEntry(entry),
+                          onDelete: () => _deleteEntry(entry),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                  ],
                 ),
         ),
       ],
@@ -921,13 +966,15 @@ class _LibraryEntryCard extends StatelessWidget {
                   icon: const Icon(Icons.folder_open_rounded, size: 17),
                   label: const Text('باز کردن'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: colorScheme.secondaryContainer,
-                    foregroundColor: colorScheme.onSecondaryContainer,
+                    backgroundColor: tokens.surfaceAlt,
+                    foregroundColor: tokens.ink,
+                    disabledBackgroundColor: tokens.surfaceAlt,
+                    disabledForegroundColor: tokens.inkMuted,
                     minimumSize: const Size(48, 48),
                     textStyle: const TextStyle(
                       fontFamily: kPersianFontFamily,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
@@ -939,13 +986,13 @@ class _LibraryEntryCard extends StatelessWidget {
                     size: 20,
                   ),
                   onPressed: busy ? null : onRename,
-                  style: IconButton.styleFrom(minimumSize: const Size(40, 40)),
+                  style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
                 ),
                 IconButton(
                   tooltip: 'تکثیر',
                   icon: const Icon(Icons.copy_rounded, size: 19),
                   onPressed: busy ? null : onDuplicate,
-                  style: IconButton.styleFrom(minimumSize: const Size(40, 40)),
+                  style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
                 ),
               ] else ...[
                 Directionality(
@@ -968,11 +1015,70 @@ class _LibraryEntryCard extends StatelessWidget {
                   color: colorScheme.error,
                 ),
                 onPressed: busy ? null : onDelete,
-                style: IconButton.styleFrom(minimumSize: const Size(40, 40)),
+                style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SampleEntryCard extends StatelessWidget {
+  const _SampleEntryCard({required this.preset, this.onTap});
+
+  final CircuitPreset preset;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Material(
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            border: Border.all(color: tokens.outline),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.bolt_rounded, size: 20, color: tokens.primary),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      preset.title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      preset.category,
+                      style: TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_left_rounded,
+                size: 20,
+                color: tokens.inkMuted,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

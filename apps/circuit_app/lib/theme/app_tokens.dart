@@ -46,6 +46,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.onSteel,
     required this.sand,
     required this.onSand,
+    required this.probeRed,
+    required this.probeBlack,
+    required this.probeHalo,
   });
 
   final Color bg;
@@ -71,6 +74,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color onSteel;
   final Color sand;
   final Color onSand;
+  final Color probeRed;
+  final Color probeBlack;
+  final Color probeHalo;
 
   static const AppTokens light = AppTokens(
     bg: Color(0xFFF2F2F4),
@@ -96,6 +102,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     onSteel: Color(0xFFFFFFFF),
     sand: Color(0xFFD9BC8C),
     onSand: Color(0xFF17181B),
+    probeRed: Color(0xFFD32F2F),
+    probeBlack: Color(0xFF17181B),
+    probeHalo: Color(0xFFFFFFFF),
   );
 
   static const AppTokens dark = AppTokens(
@@ -122,6 +131,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     onSteel: Color(0xFF0E1E3D),
     sand: Color(0xFFD9BC8C),
     onSand: Color(0xFF17181B),
+    probeRed: Color(0xFFFF6B6B),
+    probeBlack: Color(0xFF17181B),
+    probeHalo: Color(0xFFF1F2F4),
   );
 
   /// Returns the active [AppTokens] extension, falling back to [light] or
@@ -185,6 +197,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? onSteel,
     Color? sand,
     Color? onSand,
+    Color? probeRed,
+    Color? probeBlack,
+    Color? probeHalo,
   }) {
     return AppTokens(
       bg: bg ?? this.bg,
@@ -210,6 +225,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
       onSteel: onSteel ?? this.onSteel,
       sand: sand ?? this.sand,
       onSand: onSand ?? this.onSand,
+      probeRed: probeRed ?? this.probeRed,
+      probeBlack: probeBlack ?? this.probeBlack,
+      probeHalo: probeHalo ?? this.probeHalo,
     );
   }
 
@@ -244,6 +262,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
       onSteel: Color.lerp(onSteel, other.onSteel, t)!,
       sand: Color.lerp(sand, other.sand, t)!,
       onSand: Color.lerp(onSand, other.onSand, t)!,
+      probeRed: Color.lerp(probeRed, other.probeRed, t)!,
+      probeBlack: Color.lerp(probeBlack, other.probeBlack, t)!,
+      probeHalo: Color.lerp(probeHalo, other.probeHalo, t)!,
     );
   }
 }

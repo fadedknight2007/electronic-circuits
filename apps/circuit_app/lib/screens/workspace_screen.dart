@@ -7,12 +7,16 @@ import '../state/circuit_library_store.dart';
 import '../state/schematic_editor.dart';
 import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
+import '../utils/multimeter.dart';
 import '../utils/typography.dart';
+import '../utils/wire_currents.dart';
+import '../widgets/ask_panel.dart';
 import '../widgets/circuit_library_sheet.dart';
 import '../widgets/editor_toolbar.dart';
 import '../widgets/error_banner.dart';
 import '../widgets/explanation_panel.dart';
 import '../widgets/json_io_dialog.dart';
+import '../widgets/multimeter_card.dart';
 import '../widgets/part_inspector_dialog.dart';
 import '../widgets/query_manager_sheet.dart';
 import '../widgets/results_panel.dart';
@@ -75,6 +79,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   ResultsSheetSnap _sheetSnap = ResultsSheetSnap.collapsed;
   double? _sheetHighlightObscuredBottom;
   bool _showWideResultsPanel = true;
+  int _wideTabIndex = 0;
+
+  // Multimeter state
+  bool _multimeterActive = false;
+  MultimeterMode _mmMode = MultimeterMode.voltage;
+  ActiveProbeSlot _mmSlot = ActiveProbeSlot.red;
+  PinRef? _mmRedPin;
+  PinRef? _mmBlackPin;
+  SchematicPart? _mmTappedPart;
+  WireSegmentCurrent? _mmTappedWireCurrent;
+  SeriesWireElement? _mmTappedSeriesElement;
+  bool _mmIsWireTap = false;
+  Set<String> _mmExcludedIds = const {};
+  String? _mmStatusMessage;
+  EditorTool _mmSavedTool = EditorTool.select;
+  ResultsSheetSnap _mmSavedSheetSnap = ResultsSheetSnap.collapsed;
+  bool _mmSavedSmartProbe = true;
+  String? _mmSavedSelectedPartId;
+  int? _mmSavedSelectedWireIndex;
 
   bool get _hasUnsavedChanges => _schematic != _savedSnapshot;
 
@@ -105,9 +128,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _pushUndoSnapshot(_schematic);
         _redoStack.clear();
       }
+      final topologyChanged =
+          next.parts != _schematic.parts || next.wires != _schematic.wires;
       _schematic = next;
       _hasCustomEdits = true;
       _selectedWireIndex = null;
+      if (topologyChanged) {
+        _clearMultimeterProbes();
+      }
       if (refitCanvas) {
         _sheetHighlightObscuredBottom = null;
         _canvasFitVersion++;
@@ -131,6 +159,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _schematic = previous;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
+      _clearMultimeterProbes();
     });
   }
 
@@ -142,6 +171,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _schematic = next;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
+      _clearMultimeterProbes();
     });
   }
 
@@ -172,6 +202,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _canvasFitVersion++;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
+      _clearMultimeterProbes();
     });
   }
 
@@ -235,6 +266,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         });
       },
       onImportExportJson: _openJsonIo,
+      samples: sampleCircuits,
+      onSampleSelected: (i) {
+        _selectPreset(i);
+      },
     );
     if (!mounted || loaded == null) return;
     setState(() {
@@ -249,6 +284,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _canvasFitVersion++;
       _analysis = CircuitAnalysisResult.analyze(_schematic);
       _clearHighlights();
+      _clearMultimeterProbes();
     });
     _showSnack('مدار «${loaded.entry.name}» باز شد.');
   }
@@ -403,8 +439,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     double halfHeight,
   ) {
     _handleStepSelected(index, step);
-    if (step != null) {
-      _focusCanvasAboveHalfSheet(halfHeight);
+    if (step != null && _sheetSnap == ResultsSheetSnap.full) {
+      setState(() => _sheetSnap = ResultsSheetSnap.half);
     }
   }
 
@@ -810,7 +846,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              banner,
+              Flexible(child: SingleChildScrollView(child: banner)),
               const SizedBox(height: AppSpacing.md),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
@@ -818,10 +854,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTokens.of(context).surfaceAlt,
                     foregroundColor: AppTokens.of(context).ink,
+                    minimumSize: const Size(48, 48),
                     textStyle: const TextStyle(
                       fontFamily: kPersianFontFamily,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   onPressed: () => Navigator.of(sheetContext).pop(),
@@ -906,22 +943,314 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return null;
   }
 
+  bool get _canOpenMultimeter =>
+      _analysis.isValid && _analysis.solution != null;
+
+  String? get _multimeterDisabledReason {
+    if (!_analysis.isValid || _analysis.solution == null) {
+      return _analysis.errorTitle ?? 'مدار قابل حل نیست.';
+    }
+    return null;
+  }
+
+  void _clearMultimeterProbes() {
+    _mmRedPin = null;
+    _mmBlackPin = null;
+    _mmSlot = ActiveProbeSlot.red;
+    _mmTappedPart = null;
+    _mmTappedWireCurrent = null;
+    _mmTappedSeriesElement = null;
+    _mmIsWireTap = false;
+    _mmExcludedIds = const {};
+    _mmStatusMessage = null;
+  }
+
+  void _enterMultimeter() {
+    if (!_canOpenMultimeter || _multimeterActive) return;
+    setState(() {
+      _mmSavedTool = _activeTool;
+      _mmSavedSheetSnap = _sheetSnap;
+      _mmSavedSmartProbe = _showSmartProbe;
+      _mmSavedSelectedPartId = _selectedPartId;
+      _mmSavedSelectedWireIndex = _selectedWireIndex;
+
+      _multimeterActive = true;
+      _activeTool = EditorTool.select;
+      _showSmartProbe = false;
+      _sheetSnap = ResultsSheetSnap.collapsed;
+      _selectedPartId = null;
+      _selectedWireIndex = null;
+      _highlightedPartIds = const {};
+      _highlightedNodes = const {};
+      _highlightedFromStep = false;
+      _mmStatusMessage = null;
+    });
+  }
+
+  void _exitMultimeter() {
+    if (!_multimeterActive) return;
+    setState(() {
+      _multimeterActive = false;
+      _activeTool = _mmSavedTool;
+      _sheetSnap = _mmSavedSheetSnap;
+      _showSmartProbe = _mmSavedSmartProbe;
+      _selectedPartId = _mmSavedSelectedPartId;
+      _selectedWireIndex = _mmSavedSelectedWireIndex;
+      _highlightedPartIds = _selectedPartId != null
+          ? {_selectedPartId!}
+          : const {};
+      _mmStatusMessage = null;
+    });
+  }
+
+  void _handleMultimeterTap({
+    required GridPoint? point,
+    required SchematicPart? part,
+    required GridPoint? wireSegA,
+    required GridPoint? wireSegB,
+    required double gx,
+    required double gy,
+  }) {
+    final conv = _analysis.conversion;
+    final sol = _analysis.solution;
+    if (conv == null || sol == null) return;
+
+    setState(() {
+      _mmStatusMessage = null;
+
+      if (_mmMode == MultimeterMode.voltage ||
+          _mmMode == MultimeterMode.thevenin) {
+        PinRef? mapped;
+        if (point != null) {
+          mapped = mapPointToPinRef(_schematic, conv, point);
+        } else if (part != null) {
+          mapped = mapPointToPinRef(_schematic, conv, part.pins[0]);
+        } else if (wireSegA != null && wireSegB != null) {
+          mapped = mapWireToPinRef(_schematic, conv, wireSegA, wireSegB);
+        }
+        if (mapped == null) {
+          _mmStatusMessage = 'این نقطه به هیچ پین المانی متصل نیست.';
+          return;
+        }
+        if (_mmRedPin == null) {
+          _mmRedPin = mapped;
+          _mmSlot = ActiveProbeSlot.black;
+        } else if (_mmBlackPin == null) {
+          _mmBlackPin = mapped;
+        } else if (_mmSlot == ActiveProbeSlot.red) {
+          _mmRedPin = mapped;
+        } else {
+          _mmBlackPin = mapped;
+        }
+        return;
+      }
+
+      if (_mmMode == MultimeterMode.current) {
+        if (part != null && part.type != PartType.gnd) {
+          _mmTappedPart = part;
+          _mmIsWireTap = false;
+          _mmTappedWireCurrent = null;
+          _mmTappedSeriesElement = null;
+          return;
+        }
+        if (wireSegA != null && wireSegB != null) {
+          final wc = WireCurrents.compute(
+            schematic: _schematic,
+            conversion: conv,
+            solution: sol,
+          );
+          _mmTappedPart = null;
+          _mmIsWireTap = true;
+          _mmTappedWireCurrent = wc.currentAtPointOnSegment(
+            wireSegA,
+            wireSegB,
+            gx,
+            gy,
+          );
+          _mmTappedSeriesElement = wc.seriesElementAtPointOnSegment(
+            wireSegA,
+            wireSegB,
+            gx,
+            gy,
+          );
+          return;
+        }
+        _mmStatusMessage = 'یک المان یا سیم را لمس کنید.';
+        return;
+      }
+
+      if (_mmMode == MultimeterMode.power) {
+        if (part != null && part.type != PartType.gnd) {
+          _mmTappedPart = part;
+          _mmIsWireTap = false;
+          _mmTappedWireCurrent = null;
+          _mmTappedSeriesElement = null;
+          return;
+        }
+        _mmStatusMessage = 'یک المان را لمس کنید.';
+      }
+    });
+  }
+
+  SchematicQuery? _buildMultimeterQuery({bool norton = false}) {
+    switch (_mmMode) {
+      case MultimeterMode.voltage:
+        if (_mmRedPin == null) return null;
+        final black = _mmBlackPin ?? findGroundPinRef(_schematic);
+        if (black == null) return null;
+        return SchematicVoltageQuery([_mmRedPin!, black]);
+      case MultimeterMode.current:
+        if (_mmTappedPart != null && _mmTappedPart!.type != PartType.gnd) {
+          return SchematicCurrentQuery(_mmTappedPart!.id);
+        }
+        if (_mmIsWireTap &&
+            _mmTappedWireCurrent != null &&
+            _mmTappedSeriesElement != null) {
+          return SchematicCurrentQuery(_mmTappedSeriesElement!.elementId);
+        }
+        return null;
+      case MultimeterMode.power:
+        if (_mmTappedPart != null && _mmTappedPart!.type != PartType.gnd) {
+          return SchematicPowerQuery(_mmTappedPart!.id);
+        }
+        return null;
+      case MultimeterMode.thevenin:
+        if (_mmRedPin == null || _mmBlackPin == null) return null;
+        final exclude = _schematic.parts
+            .where(
+              (p) => p.type != PartType.gnd && _mmExcludedIds.contains(p.id),
+            )
+            .map((p) => p.id)
+            .toList(growable: false);
+        return norton
+            ? SchematicNortonQuery([_mmRedPin!, _mmBlackPin!], exclude: exclude)
+            : SchematicTheveninQuery([
+                _mmRedPin!,
+                _mmBlackPin!,
+              ], exclude: exclude);
+    }
+  }
+
+  void _saveMultimeterQuery({bool norton = false}) {
+    final query = _buildMultimeterQuery(norton: norton);
+    if (query == null) return;
+    final error = validateQueryBeforeSave(
+      schematic: _schematic,
+      baseline: _analysis,
+      query: query,
+    );
+    if (error != null) {
+      setState(() => _mmStatusMessage = error);
+      return;
+    }
+    _applySchematic(SchematicEditor.addQuery(_schematic, query));
+    setState(() => _mmStatusMessage = null);
+    _showSnack('پرسش ذخیره شد.');
+  }
+
+  Widget _buildMultimeterCard() {
+    final conv = _analysis.conversion;
+    final sol = _analysis.solution;
+    final vInfo = _mmMode == MultimeterMode.voltage
+        ? computeMultimeterVoltage(
+            schematic: _schematic,
+            conversion: conv,
+            solution: sol,
+            redPin: _mmRedPin,
+            blackPin: _mmBlackPin,
+          )
+        : (voltage: null, effectiveBlack: null, error: null);
+
+    final thPreview =
+        _mmMode == MultimeterMode.thevenin &&
+            _mmRedPin != null &&
+            _mmBlackPin != null
+        ? solveTheveninPreview(
+            schematic: _schematic,
+            plus: _mmRedPin!,
+            minus: _mmBlackPin!,
+            exclude: _schematic.parts
+                .where(
+                  (p) =>
+                      p.type != PartType.gnd && _mmExcludedIds.contains(p.id),
+                )
+                .map((p) => p.id)
+                .toList(growable: false),
+          )
+        : (result: null, errorTitle: null, errorMessage: null);
+
+    final elementOptions = [
+      for (final p in _schematic.parts)
+        if (p.type != PartType.gnd) p.id,
+    ];
+
+    final canSave = _mmMode == MultimeterMode.thevenin
+        ? (_mmRedPin != null && _mmBlackPin != null && thPreview.result != null)
+        : _buildMultimeterQuery() != null;
+
+    return MultimeterCard(
+      mode: _mmMode,
+      onModeChanged: (mode) => setState(() {
+        _mmMode = mode;
+        _mmStatusMessage = null;
+      }),
+      activeProbeSlot: _mmSlot,
+      onActiveProbeSlotChanged: (slot) => setState(() => _mmSlot = slot),
+      redPin: _mmRedPin,
+      blackPin: _mmBlackPin,
+      effectiveBlackPin: vInfo.effectiveBlack,
+      voltageReading: vInfo.voltage,
+      tappedPart: _mmTappedPart,
+      tappedPartCurrent: _mmTappedPart != null
+          ? sol?.elementCurrents[_mmTappedPart!.id]
+          : null,
+      tappedPartPower: _mmTappedPart != null
+          ? sol?.elementPowers[_mmTappedPart!.id]
+          : null,
+      tappedWireCurrent: _mmTappedWireCurrent,
+      tappedSeriesElement: _mmTappedSeriesElement,
+      isWireTap: _mmIsWireTap,
+      theveninResult: thPreview.result,
+      theveninError: thPreview.errorMessage ?? thPreview.errorTitle,
+      elementOptions: elementOptions,
+      excludedIds: _mmExcludedIds,
+      onToggleExclude: (id) => setState(() {
+        final next = Set<String>.from(_mmExcludedIds);
+        if (!next.add(id)) next.remove(id);
+        _mmExcludedIds = next;
+      }),
+      statusMessage: _mmStatusMessage ?? vInfo.error,
+      canSavePrimary: canSave,
+      onClearProbes: () => setState(_clearMultimeterProbes),
+      onSavePrimary: () => _saveMultimeterQuery(norton: false),
+      onSaveNorton: () => _saveMultimeterQuery(norton: true),
+      onClose: _exitMultimeter,
+    );
+  }
+
   Widget _buildCanvas({required EdgeInsets obscuredInsets}) {
+    final redPt = _mmRedPin != null
+        ? pointForPinRef(_schematic, _mmRedPin!)
+        : null;
+    final blackPt = _mmBlackPin != null
+        ? pointForPinRef(_schematic, _mmBlackPin!)
+        : null;
+
     return SchematicCanvas(
       schematic: _schematic,
       conversion: _analysis.conversion,
       nodeOfPoint: _analysis.conversion?.nodeOfPoint,
       solution: _analysis.solution,
-      selectedPartId: _selectedPartId,
-      highlightedPartIds: _highlightedPartIds,
-      highlightedNodes: _highlightedNodes,
-      highlightedFromStep: _highlightedFromStep,
+      selectedPartId: _multimeterActive ? null : _selectedPartId,
+      highlightedPartIds: _multimeterActive ? const {} : _highlightedPartIds,
+      highlightedNodes: _multimeterActive ? const {} : _highlightedNodes,
+      highlightedFromStep: _multimeterActive ? false : _highlightedFromStep,
       errorIds: _analysis.involvedIds.toSet(),
-      activeTool: _activeTool,
-      editMode: _activeTool != EditorTool.select,
+      activeTool: _multimeterActive ? EditorTool.select : _activeTool,
+      editMode: !_multimeterActive && _activeTool != EditorTool.select,
       showNodeBadges: _showNodeBadges,
       showReferenceArrows: _showReferenceArrows,
-      enableProbe: _showSmartProbe,
+      enableProbe: !_multimeterActive && _showSmartProbe,
       fitKey: _canvasFitVersion,
       obscuredInsets: obscuredInsets,
       onPartSelected: _handlePartSelected,
@@ -931,6 +1260,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onWireCompleted: _handleWireCompleted,
       onDeleteAt: _handleDeleteAt,
       onTwoPinPartPlaced: _handleTwoPinPartPlaced,
+      multimeterActive: _multimeterActive,
+      redProbePoint: redPt,
+      blackProbePoint: blackPt,
+      onMultimeterTap: _handleMultimeterTap,
+      onOpenMultimeter: _canOpenMultimeter
+          ? (_multimeterActive ? _exitMultimeter : _enterMultimeter)
+          : null,
+      multimeterDisabledReason: _multimeterDisabledReason,
     );
   }
 
@@ -944,82 +1281,96 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           start: BorderSide(color: tokens.outline, width: 1),
         ),
       ),
-      child: DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceAlt,
-                  borderRadius: BorderRadius.circular(AppRadius.capsule),
-                ),
-                child: const TabBar(
-                  tabs: [
-                    Tab(
-                      height: 44,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.table_chart_outlined, size: 17),
-                          SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'نتایج عددی',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Tab(
-                      height: 44,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.school_outlined, size: 17),
-                          SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'حل تشریحی',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: tokens.surfaceAlt,
+                borderRadius: BorderRadius.circular(AppRadius.capsule),
               ),
-            ),
-            Expanded(
-              child: TabBarView(
+              child: Row(
                 children: [
-                  ResultsPanel(
-                    analysis: _analysis,
-                    queryCount: _schematic.queries.length,
-                    selectedPartId: _selectedPartId,
-                    highlightedNodes: _highlightedNodes,
-                    onPartTap: _handlePartSelected,
-                    onNodeTap: _handleNodeSelected,
-                    onManageQueries: _openQueryManager,
-                    onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
-                    whatIfDisabledReason: _whatIfDisabledReason,
-                  ),
-                  ExplanationPanel(
-                    analysis: _analysis,
-                    activeStepIndex: _activeStepIndex,
-                    onStepSelected: _handleStepSelected,
-                  ),
+                  for (final (idx, label) in const [
+                    (0, 'نتایج'),
+                    (1, 'گام‌به‌گام'),
+                    (2, 'پرسش و What-If'),
+                  ])
+                    Expanded(
+                      child: Material(
+                        color: _wideTabIndex == idx
+                            ? tokens.emphasis
+                            : Colors.transparent,
+                        shape: const StadiumBorder(),
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: () => setState(() => _wideTabIndex = idx),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: _wideTabIndex == idx
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: _wideTabIndex == idx
+                                      ? tokens.onEmphasis
+                                      : tokens.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: _wideTabIndex,
+              children: [
+                ResultsPanel(
+                  analysis: _analysis,
+                  schematic: _schematic,
+                  queryCount: _schematic.queries.length,
+                  selectedPartId: _selectedPartId,
+                  highlightedNodes: _highlightedNodes,
+                  onPartTap: _handlePartSelected,
+                  onNodeTap: _handleNodeSelected,
+                  onManageQueries: _openQueryManager,
+                  onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+                  whatIfDisabledReason: _whatIfDisabledReason,
+                ),
+                ExplanationPanel(
+                  analysis: _analysis,
+                  activeStepIndex: _activeStepIndex,
+                  onStepSelected: _handleStepSelected,
+                ),
+                AskPanel(
+                  analysis: _analysis,
+                  queryCount: _schematic.queries.length,
+                  onManageQueries: _openQueryManager,
+                  onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+                  whatIfDisabledReason: _whatIfDisabledReason,
+                  onOpenMultimeter: _canOpenMultimeter
+                      ? _enterMultimeter
+                      : null,
+                  multimeterDisabledReason: _multimeterDisabledReason,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1032,7 +1383,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       children: [
         Positioned.fill(
           child: _buildCanvas(
-            obscuredInsets: const EdgeInsets.only(right: _wideDockSpace),
+            obscuredInsets: EdgeInsets.only(
+              right: _multimeterActive ? 0 : _wideDockSpace,
+              bottom: _multimeterActive ? 190 : 0,
+            ),
           ),
         ),
         if (!_analysis.isValid)
@@ -1076,35 +1430,44 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
           ),
         ),
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          bottom: 0,
-          child: Center(
-            child: EditorToolbar(
-              activeTool: _activeTool,
-              direction: Axis.vertical,
-              useDialogForPalette: true,
-              onToolSelected: (tool) => setState(() => _activeTool = tool),
+        if (!_multimeterActive)
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: EditorToolbar(
+                activeTool: _activeTool,
+                direction: Axis.vertical,
+                useDialogForPalette: true,
+                onToolSelected: (tool) => setState(() => _activeTool = tool),
+              ),
             ),
           ),
-        ),
-        Positioned(
-          left: AppSpacing.sm,
-          right: _wideDockSpace,
-          bottom: AppSpacing.md,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_activeTool != EditorTool.select) ...[
-                EditorHintPill(activeTool: _activeTool),
-                if (selectionCapsule != null)
-                  const SizedBox(height: AppSpacing.sm),
+        if (_multimeterActive)
+          Positioned(
+            left: AppSpacing.md,
+            right: AppSpacing.md,
+            bottom: AppSpacing.md,
+            child: Center(child: _buildMultimeterCard()),
+          )
+        else
+          Positioned(
+            left: AppSpacing.sm,
+            right: _wideDockSpace,
+            bottom: AppSpacing.md,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_activeTool != EditorTool.select) ...[
+                  EditorHintPill(activeTool: _activeTool),
+                  if (selectionCapsule != null)
+                    const SizedBox(height: AppSpacing.sm),
+                ],
+                ?selectionCapsule,
               ],
-              ?selectionCapsule,
-            ],
+            ),
           ),
-        ),
       ],
     );
 
@@ -1132,8 +1495,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final selectionCapsule = _buildSelectionCapsule();
     final isSheetCollapsed = _sheetSnap == ResultsSheetSnap.collapsed;
 
-    final obscuredBottom =
-        _sheetHighlightObscuredBottom ?? (collapsedHeight + _narrowDockSpace);
+    final obscuredBottom = _multimeterActive
+        ? collapsedHeight + 190
+        : (_sheetHighlightObscuredBottom ??
+              (collapsedHeight + _narrowDockSpace));
 
     return Stack(
       children: [
@@ -1154,44 +1519,52 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
             ),
           ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: collapsedHeight,
-          child: IgnorePointer(
-            ignoring: !isSheetCollapsed,
-            child: ExcludeSemantics(
-              excluding: !isSheetCollapsed,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_activeTool != EditorTool.select) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
+        if (_multimeterActive)
+          Positioned(
+            left: AppSpacing.sm,
+            right: AppSpacing.sm,
+            bottom: collapsedHeight + AppSpacing.xs,
+            child: Center(child: _buildMultimeterCard()),
+          )
+        else
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: collapsedHeight,
+            child: IgnorePointer(
+              ignoring: !isSheetCollapsed,
+              child: ExcludeSemantics(
+                excluding: !isSheetCollapsed,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_activeTool != EditorTool.select) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                        ),
+                        child: EditorHintPill(activeTool: _activeTool),
                       ),
-                      child: EditorHintPill(activeTool: _activeTool),
+                      const SizedBox(height: AppSpacing.xs),
+                    ],
+                    if (selectionCapsule != null) ...[
+                      selectionCapsule,
+                      const SizedBox(height: AppSpacing.xs),
+                    ],
+                    Center(
+                      child: EditorToolbar(
+                        activeTool: _activeTool,
+                        direction: Axis.horizontal,
+                        useDialogForPalette: false,
+                        onToolSelected: (tool) =>
+                            setState(() => _activeTool = tool),
+                      ),
                     ),
-                    const SizedBox(height: AppSpacing.xs),
                   ],
-                  if (selectionCapsule != null) ...[
-                    selectionCapsule,
-                    const SizedBox(height: AppSpacing.xs),
-                  ],
-                  Center(
-                    child: EditorToolbar(
-                      activeTool: _activeTool,
-                      direction: Axis.horizontal,
-                      useDialogForPalette: false,
-                      onToolSelected: (tool) =>
-                          setState(() => _activeTool = tool),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
         Positioned(
           left: 0,
           right: 0,
@@ -1208,6 +1581,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             }),
             resultsChild: ResultsPanel(
               analysis: _analysis,
+              schematic: _schematic,
               queryCount: _schematic.queries.length,
               selectedPartId: _selectedPartId,
               highlightedNodes: _highlightedNodes,
@@ -1225,6 +1599,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               onStepSelected: (index, step) =>
                   _handleStepSelectedFromSheet(index, step, halfHeight),
             ),
+            askChild: AskPanel(
+              analysis: _analysis,
+              queryCount: _schematic.queries.length,
+              onManageQueries: _openQueryManager,
+              onOpenWhatIf: _canOpenWhatIf ? _openWhatIf : null,
+              whatIfDisabledReason: _whatIfDisabledReason,
+              onOpenMultimeter: _canOpenMultimeter ? _enterMultimeter : null,
+              multimeterDisabledReason: _multimeterDisabledReason,
+            ),
           ),
         ),
       ],
@@ -1235,63 +1618,71 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget build(BuildContext context) {
     final preset = sampleCircuits[_selectedPresetIndex];
 
-    return Scaffold(
-      key: _scaffoldKey,
-      resizeToAvoidBottomInset: false,
-      appBar: WorkspaceTopBar(
-        presetTitle: preset.title,
-        presetCategory: preset.category,
-        isCustomEdited: _hasCustomEdits,
-        savedCircuitName: _activeCircuitName,
-        hasSavedCircuit: _activeCircuitId != null,
-        hasUnsavedChanges: _hasUnsavedChanges,
-        canUndo: _undoStack.isNotEmpty,
-        canRedo: _redoStack.isNotEmpty,
-        onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
-        onUndo: _undo,
-        onRedo: _redo,
-        onSave: () {
-          _quickSave();
-        },
-      ),
-      drawer: WorkspaceDrawer(
-        selectedPresetIndex: _selectedPresetIndex,
-        hasCustomEdits: _hasCustomEdits,
-        showReferenceArrows: _showReferenceArrows,
-        showNodeBadges: _showNodeBadges,
-        showSmartProbe: _showSmartProbe,
-        themeMode: widget.themeMode,
-        onSelectPreset: (index) {
-          _selectPreset(index);
-        },
-        onOpenLibrary: () {
-          _openLibrary();
-        },
-        onOpenVisionScan: () {
-          _openVisionChooser();
-        },
-        onOpenQueryManager: () {
-          _openQueryManager();
-        },
-        onOpenJsonIo: () {
-          _openJsonIo();
-        },
-        onToggleReferenceArrows: () =>
-            setState(() => _showReferenceArrows = !_showReferenceArrows),
-        onToggleNodeBadges: () =>
-            setState(() => _showNodeBadges = !_showNodeBadges),
-        onToggleSmartProbe: () =>
-            setState(() => _showSmartProbe = !_showSmartProbe),
-        onThemeModeChanged: widget.onThemeModeChanged,
-        onClearCircuit: _clearCircuit,
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth >= 900) {
-            return _buildWideLayout();
-          }
-          return _buildNarrowLayout(constraints);
-        },
+    return PopScope(
+      canPop: !_multimeterActive,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _multimeterActive) {
+          _exitMultimeter();
+        }
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        resizeToAvoidBottomInset: false,
+        appBar: WorkspaceTopBar(
+          presetTitle: preset.title,
+          presetCategory: preset.category,
+          isCustomEdited: _hasCustomEdits,
+          savedCircuitName: _activeCircuitName,
+          hasSavedCircuit: _activeCircuitId != null,
+          hasUnsavedChanges: _hasUnsavedChanges,
+          canUndo: _undoStack.isNotEmpty,
+          canRedo: _redoStack.isNotEmpty,
+          onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
+          onUndo: _undo,
+          onRedo: _redo,
+          onSave: () {
+            _quickSave();
+          },
+        ),
+        drawer: WorkspaceDrawer(
+          selectedPresetIndex: _selectedPresetIndex,
+          hasCustomEdits: _hasCustomEdits,
+          showReferenceArrows: _showReferenceArrows,
+          showNodeBadges: _showNodeBadges,
+          showSmartProbe: _showSmartProbe,
+          themeMode: widget.themeMode,
+          onSelectPreset: (index) {
+            _selectPreset(index);
+          },
+          onOpenLibrary: () {
+            _openLibrary();
+          },
+          onOpenVisionScan: () {
+            _openVisionChooser();
+          },
+          onOpenQueryManager: () {
+            _openQueryManager();
+          },
+          onOpenJsonIo: () {
+            _openJsonIo();
+          },
+          onToggleReferenceArrows: () =>
+              setState(() => _showReferenceArrows = !_showReferenceArrows),
+          onToggleNodeBadges: () =>
+              setState(() => _showNodeBadges = !_showNodeBadges),
+          onToggleSmartProbe: () =>
+              setState(() => _showSmartProbe = !_showSmartProbe),
+          onThemeModeChanged: widget.onThemeModeChanged,
+          onClearCircuit: _clearCircuit,
+        ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 900) {
+              return _buildWideLayout();
+            }
+            return _buildNarrowLayout(constraints);
+          },
+        ),
       ),
     );
   }

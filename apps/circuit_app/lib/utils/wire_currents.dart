@@ -63,15 +63,38 @@ class _GraphEdge {
   final _AtomicEdgeKey? key;
 }
 
+/// Describes the single non-GND part pin connected on one side of a bridge
+/// wire segment when that segment is strictly in series with one element.
+class SeriesWireElement {
+  const SeriesWireElement({
+    required this.elementId,
+    required this.partType,
+    required this.pinName,
+    required this.pinIndex,
+    required this.elementCurrent,
+  });
+
+  final String elementId;
+  final PartType partType;
+  final String pinName;
+  final int pinIndex;
+  final double? elementCurrent;
+}
+
 /// Derives exact currents on bridge wire segments via KCL over the schematic's
 /// connectivity graph (matching `toNetlist` / `SchematicConnectivity`).
 ///
 /// Any segment on a cycle (redundant parallel wire paths, or a path joining
 /// two GND symbols through the virtual `groundHub`) returns `null`.
 class WireCurrents {
-  WireCurrents._({required this._edgeCurrents, required this._allPoints});
+  WireCurrents._({
+    required this._edgeCurrents,
+    required this._seriesElements,
+    required this._allPoints,
+  });
 
   final Map<_AtomicEdgeKey, WireSegmentCurrent?> _edgeCurrents;
+  final Map<_AtomicEdgeKey, SeriesWireElement?> _seriesElements;
   final List<GridPoint> _allPoints;
 
   factory WireCurrents.compute({
@@ -146,9 +169,28 @@ class WireCurrents {
     }
 
     // 3. Connect every GND pin to the single virtual groundHub vertex.
+    //    Also track non-GND part pins per vertex for series-element detection.
+    final nonGndPinsAtVertex = List<List<SeriesWireElement>>.generate(
+      vertexCount,
+      (_) => [],
+    );
     for (final part in schematic.parts) {
       if (part.type == PartType.gnd) {
         addEdge(pointToId[part.pins[0]]!, groundHubId, null);
+      } else {
+        final pinNames = part.type.pinNames;
+        final current = solution.elementCurrents[part.id];
+        for (var i = 0; i < part.pins.length; i++) {
+          nonGndPinsAtVertex[pointToId[part.pins[i]]!].add(
+            SeriesWireElement(
+              elementId: part.id,
+              partType: part.type,
+              pinName: pinNames[i],
+              pinIndex: i,
+              elementCurrent: current,
+            ),
+          );
+        }
       }
     }
 
@@ -261,10 +303,36 @@ class WireCurrents {
       }
     }
 
-    // 7. Compute exact bridge currents oriented so current >= 0 (from -> to).
+    // 7. Compute exact bridge currents oriented so current >= 0 (from -> to),
+    //    and identify any bridge that has exactly one non-GND part pin on
+    //    either side (excluding GND pins).
     final result = <_AtomicEdgeKey, WireSegmentCurrent?>{};
+    final seriesResult = <_AtomicEdgeKey, SeriesWireElement?>{};
     for (final key in seenAtomicEdges) {
       result[key] = null;
+      seriesResult[key] = null;
+    }
+
+    List<SeriesWireElement> collectPinsOnSide(
+      int startVertex,
+      int blockedEdgeId,
+    ) {
+      final visited = <int>{startVertex};
+      final stack = <int>[startVertex];
+      final found = <SeriesWireElement>[];
+      while (stack.isNotEmpty) {
+        final curr = stack.removeLast();
+        found.addAll(nonGndPinsAtVertex[curr]);
+        if (found.length > 1) return found;
+        for (final e in adj[curr]) {
+          if (e.id == blockedEdgeId) continue;
+          final next = e.u == curr ? e.v : e.u;
+          if (visited.add(next)) {
+            stack.add(next);
+          }
+        }
+      }
+      return found;
     }
 
     for (final edge in bridgeParentEdge) {
@@ -276,6 +344,17 @@ class WireCurrents {
       final compId = compOf[edge.u];
       if (badComps.contains(compId)) continue;
       if (nodeName != null && failedNodes.contains(nodeName)) continue;
+
+      // Series element check (independent of current sign).
+      final sideU = collectPinsOnSide(edge.u, edge.id);
+      if (sideU.length == 1) {
+        seriesResult[key] = sideU.first;
+      } else {
+        final sideV = collectPinsOnSide(edge.v, edge.id);
+        if (sideV.length == 1) {
+          seriesResult[key] = sideV.first;
+        }
+      }
 
       // Identify DFS parent (smaller disc) and child (larger disc).
       final int parentId;
@@ -314,23 +393,36 @@ class WireCurrents {
       }
     }
 
-    return WireCurrents._(edgeCurrents: result, allPoints: idToPoint);
+    return WireCurrents._(
+      edgeCurrents: result,
+      seriesElements: seriesResult,
+      allPoints: idToPoint,
+    );
   }
 
-  /// Looks up the exact current of an atomic segment between [a] and [b].
-  /// Returns `null` if the segment lies on a cycle, is ambiguous, or failed KCL.
-  WireSegmentCurrent? currentForSegment(GridPoint a, GridPoint b) {
+  /// Looks up the single non-GND part pin in series with atomic segment
+  /// [a]-[b], if that segment is a bridge isolating exactly one non-GND pin.
+  SeriesWireElement? seriesElementForSegment(GridPoint a, GridPoint b) {
     if (a == b) return null;
     final key = _AtomicEdgeKey(a, b);
-    if (_edgeCurrents.containsKey(key)) {
-      return _edgeCurrents[key];
-    }
-    return null;
+    return _seriesElements[key];
   }
 
   /// Finds the atomic sub-segment of drawn segment [segA]-[segB] closest to
-  /// (and containing) [point], and returns its [WireSegmentCurrent] or `null`.
-  WireSegmentCurrent? currentAtPointOnSegment(
+  /// (and containing) ([gx], [gy]) and returns its unique series non-GND
+  /// element, or `null` if ambiguous/non-series.
+  SeriesWireElement? seriesElementAtPointOnSegment(
+    GridPoint segA,
+    GridPoint segB,
+    double gx,
+    double gy,
+  ) {
+    final pair = _atomicPairAtPoint(segA, segB, gx, gy);
+    if (pair == null) return null;
+    return seriesElementForSegment(pair.$1, pair.$2);
+  }
+
+  (GridPoint, GridPoint)? _atomicPairAtPoint(
     GridPoint segA,
     GridPoint segB,
     double gx,
@@ -353,7 +445,7 @@ class WireCurrents {
       final t0 = (isHorizontal ? p0.x : p0.y).toDouble();
       final t1 = (isHorizontal ? p1.x : p1.y).toDouble();
       if (t >= t0 - 1e-6 && t <= t1 + 1e-6) {
-        return currentForSegment(p0, p1);
+        return (p0, p1);
       }
       final dist = math.min((t - t0).abs(), (t - t1).abs());
       if (dist < bestDist) {
@@ -361,6 +453,30 @@ class WireCurrents {
         bestIdx = i;
       }
     }
-    return currentForSegment(collinear[bestIdx], collinear[bestIdx + 1]);
+    return (collinear[bestIdx], collinear[bestIdx + 1]);
+  }
+
+  /// Looks up the exact current of an atomic segment between [a] and [b].
+  /// Returns `null` if the segment lies on a cycle, is ambiguous, or failed KCL.
+  WireSegmentCurrent? currentForSegment(GridPoint a, GridPoint b) {
+    if (a == b) return null;
+    final key = _AtomicEdgeKey(a, b);
+    if (_edgeCurrents.containsKey(key)) {
+      return _edgeCurrents[key];
+    }
+    return null;
+  }
+
+  /// Finds the atomic sub-segment of drawn segment [segA]-[segB] closest to
+  /// (and containing) [point], and returns its [WireSegmentCurrent] or `null`.
+  WireSegmentCurrent? currentAtPointOnSegment(
+    GridPoint segA,
+    GridPoint segB,
+    double gx,
+    double gy,
+  ) {
+    final pair = _atomicPairAtPoint(segA, segB, gx, gy);
+    if (pair == null) return null;
+    return currentForSegment(pair.$1, pair.$2);
   }
 }

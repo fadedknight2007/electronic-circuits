@@ -61,6 +61,11 @@ class SchematicPainter extends CustomPainter {
     this.gridLineColor,
     this.gridDotColor,
     this.partValueColor,
+    this.redProbePoint,
+    this.blackProbePoint,
+    this.probeRedColor,
+    this.probeBlackColor,
+    this.probeHaloColor,
   });
 
   final Schematic schematic;
@@ -94,6 +99,11 @@ class SchematicPainter extends CustomPainter {
   final Color? gridLineColor;
   final Color? gridDotColor;
   final Color? partValueColor;
+  final GridPoint? redProbePoint;
+  final GridPoint? blackProbePoint;
+  final Color? probeRedColor;
+  final Color? probeBlackColor;
+  final Color? probeHaloColor;
 
   Color get _activeHighlightColor =>
       highlightedFromStep && stepHighlightColor != null
@@ -416,6 +426,10 @@ class SchematicPainter extends CustomPainter {
 
     if (showNodeBadges && nodeOfPoint != null) {
       _drawNodeBadges(canvas);
+    }
+
+    if (redProbePoint != null || blackProbePoint != null) {
+      _drawMultimeterProbes(canvas);
     }
 
     _drawDraftOverlays(canvas);
@@ -1004,6 +1018,83 @@ class SchematicPainter extends CustomPainter {
     }
   }
 
+  void _drawMultimeterProbes(Canvas canvas) {
+    final halo = probeHaloColor ?? colorScheme.surface;
+    if (blackProbePoint != null) {
+      _drawSingleProbe(
+        canvas,
+        geometry.toOffset(blackProbePoint!),
+        color: probeBlackColor ?? colorScheme.onSurface,
+        halo: halo,
+        symbol: '−',
+        dxSign: -1,
+      );
+    }
+    if (redProbePoint != null) {
+      _drawSingleProbe(
+        canvas,
+        geometry.toOffset(redProbePoint!),
+        color: probeRedColor ?? colorScheme.error,
+        halo: halo,
+        symbol: '+',
+        dxSign: 1,
+      );
+    }
+  }
+
+  void _drawSingleProbe(
+    Canvas canvas,
+    Offset tip, {
+    required Color color,
+    required Color halo,
+    required String symbol,
+    required double dxSign,
+  }) {
+    // Tip halo and dot right on the probed point.
+    canvas.drawCircle(tip, 7.5, Paint()..color = halo);
+    canvas.drawCircle(tip, 4.5, Paint()..color = color);
+
+    final badgeCenter = tip + Offset(dxSign * 16, -18);
+    // Stem connecting tip to badge.
+    canvas.drawLine(
+      tip,
+      badgeCenter,
+      Paint()
+        ..color = halo
+        ..strokeWidth = 4.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      tip,
+      badgeCenter,
+      Paint()
+        ..color = color
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Contrasting badge with + / - glyph (not color alone).
+    canvas.drawCircle(badgeCenter, 10.5, Paint()..color = halo);
+    canvas.drawCircle(badgeCenter, 8.5, Paint()..color = color);
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: symbol,
+        style: TextStyle(
+          color: halo,
+          fontSize: 13,
+          fontWeight: FontWeight.w900,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(
+      canvas,
+      Offset(badgeCenter.dx - tp.width / 2, badgeCenter.dy - tp.height / 2),
+    );
+  }
+
   void _drawDraftOverlays(Canvas canvas) {
     final previewColor = draftColor ?? colorScheme.tertiary;
     if (draftWirePoints.length >= 2) {
@@ -1076,6 +1167,11 @@ class SchematicPainter extends CustomPainter {
         oldDelegate.gridLineColor != gridLineColor ||
         oldDelegate.gridDotColor != gridDotColor ||
         oldDelegate.partValueColor != partValueColor ||
+        oldDelegate.redProbePoint != redProbePoint ||
+        oldDelegate.blackProbePoint != blackProbePoint ||
+        oldDelegate.probeRedColor != probeRedColor ||
+        oldDelegate.probeBlackColor != probeBlackColor ||
+        oldDelegate.probeHaloColor != probeHaloColor ||
         oldDelegate.colorScheme != colorScheme;
   }
 }

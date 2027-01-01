@@ -19,6 +19,7 @@ class ResultsSheet extends StatefulWidget {
     required this.onSnapChanged,
     required this.resultsChild,
     required this.explanationChild,
+    this.askChild,
     this.initialTabIndex = 0,
   });
 
@@ -28,6 +29,7 @@ class ResultsSheet extends StatefulWidget {
   final ValueChanged<ResultsSheetSnap> onSnapChanged;
   final Widget resultsChild;
   final Widget explanationChild;
+  final Widget? askChild;
   final int initialTabIndex;
 
   static const double headerHeight = 72.0;
@@ -107,10 +109,8 @@ class _ResultsSheetState extends State<ResultsSheet> {
 
     ResultsSheetSnap target;
     if (velocity < -500) {
-      // Fast swipe up.
       target = current < half ? ResultsSheetSnap.half : ResultsSheetSnap.full;
     } else if (velocity > 500) {
-      // Fast swipe down.
       target = current > half
           ? ResultsSheetSnap.half
           : ResultsSheetSnap.collapsed;
@@ -147,6 +147,9 @@ class _ResultsSheetState extends State<ResultsSheet> {
       contentHeight,
       math.max(120.0, _heightFor(ResultsSheetSnap.half) - collapsedHeight),
     );
+
+    final hasAsk = widget.askChild != null;
+    final safeIndex = hasAsk ? _tabIndex : math.min(_tabIndex, 1);
 
     return AnimatedContainer(
       duration: isDragging ? Duration.zero : const Duration(milliseconds: 220),
@@ -232,17 +235,25 @@ class _ResultsSheetState extends State<ResultsSheet> {
                             Expanded(
                               child: _SheetTabButton(
                                 label: 'نتایج',
-                                selected: _tabIndex == 0,
+                                selected: safeIndex == 0,
                                 onTap: () => _selectTab(0),
                               ),
                             ),
                             Expanded(
                               child: _SheetTabButton(
-                                label: 'حل تشریحی',
-                                selected: _tabIndex == 1,
+                                label: 'گام‌به‌گام',
+                                selected: safeIndex == 1,
                                 onTap: () => _selectTab(1),
                               ),
                             ),
+                            if (hasAsk)
+                              Expanded(
+                                child: _SheetTabButton(
+                                  label: 'پرسش و What-If',
+                                  selected: safeIndex == 2,
+                                  onTap: () => _selectTab(2),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -263,7 +274,7 @@ class _ResultsSheetState extends State<ResultsSheet> {
                     minHeight: layoutContentHeight,
                     maxHeight: layoutContentHeight,
                     child: IndexedStack(
-                      index: _tabIndex,
+                      index: safeIndex,
                       children: [
                         PrimaryScrollController.none(
                           child: widget.resultsChild,
@@ -271,6 +282,8 @@ class _ResultsSheetState extends State<ResultsSheet> {
                         PrimaryScrollController.none(
                           child: widget.explanationChild,
                         ),
+                        if (hasAsk)
+                          PrimaryScrollController.none(child: widget.askChild!),
                       ],
                     ),
                   ),
@@ -309,15 +322,17 @@ class _SheetTabButton extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 42),
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? tokens.onEmphasis : tokens.inkMuted,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs + 2),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? tokens.onEmphasis : tokens.inkMuted,
+              ),
             ),
           ),
         ),

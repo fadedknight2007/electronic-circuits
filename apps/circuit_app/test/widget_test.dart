@@ -39,7 +39,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to explanation tab
-    await tester.tap(find.text('حل تشریحی'));
+    await tester.tap(find.text('گام‌به‌گام'));
     await tester.pumpAndSettle();
     expect(find.text('انتخاب گره مرجع (زمین)'), findsOneWidget);
 
@@ -95,6 +95,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await selectSampleFromDrawer(tester, 'معادل تونن و نورتون (با بار RL)');
+    await tester.tap(find.text('پرسش و What-If'));
+    await tester.pumpAndSettle();
 
     expect(find.text('معادل تونن (Thevenin)'), findsOneWidget);
     expect(find.text('معادل نورتون (Norton)'), findsOneWidget);
@@ -317,7 +319,9 @@ void main() {
     await tester.pumpWidget(const CircuitApp());
     await tester.pumpAndSettle();
 
-    // Open query manager from ResultsPanel on voltage divider preset (0 queries)
+    // Open query manager from AskPanel on voltage divider preset (0 queries)
+    await tester.tap(find.text('پرسش و What-If'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('مدیریت پرسش‌ها'));
     await tester.pumpAndSettle();
     expect(find.text('مدیریت پرسش‌های مدار'), findsOneWidget);
@@ -378,6 +382,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await selectSampleFromDrawer(tester, 'معادل تونن و نورتون (با بار RL)');
+    await tester.tap(find.text('پرسش و What-If'));
+    await tester.pumpAndSettle();
 
     // Open-circuit modal
     await tester.tap(find.text('مراحل مدار باز').first);

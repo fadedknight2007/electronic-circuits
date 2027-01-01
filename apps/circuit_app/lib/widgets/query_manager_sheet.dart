@@ -380,7 +380,7 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
           onPressed: canAdd ? _openAddForm : null,
           icon: const Icon(Icons.add_rounded, size: 20),
           label: const Text('افزودن پرسش جدید'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
         ),
         if (!canAdd) ...[
           const SizedBox(height: 8),
@@ -444,7 +444,7 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
           Text(
             _selectedKind == QueryKind.voltage
                 ? 'پین‌های اندازه‌گیری ولتاژ (V+ و V−)'
-                : 'پین‌های پورت (Port+ و Port−)',
+                : 'پین‌های پورت (پورت مثبت و منفی)',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
           ),
           if (_twoPinParts.isNotEmpty) ...[
@@ -484,67 +484,82 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
               style: TextStyle(fontSize: 12.5, color: colorScheme.error),
             )
           else
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<PinRef>(
-                      key: ValueKey('pinA_${_selectedKind.name}_$_pinA'),
-                      initialValue: _pinOptions.contains(_pinA) ? _pinA : null,
-                      decoration: InputDecoration(
-                        labelText: _selectedKind == QueryKind.voltage
-                            ? 'V+ pin'
-                            : 'Port+ pin',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final ref in _pinOptions)
-                          DropdownMenuItem(
-                            value: ref,
-                            child: Text(
-                              formatPinRef(ref),
-                              style: engineeringTextStyle(fontSize: 12.5),
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) => setState(() {
-                        _pinA = val;
-                        _errorText = null;
-                      }),
-                    ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final pinADropdown = DropdownButtonFormField<PinRef>(
+                  key: ValueKey('pinA_${_selectedKind.name}_$_pinA'),
+                  initialValue: _pinOptions.contains(_pinA) ? _pinA : null,
+                  decoration: InputDecoration(
+                    labelText: _selectedKind == QueryKind.voltage
+                        ? 'پین مثبت (V+)'
+                        : 'پورت مثبت',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<PinRef>(
-                      key: ValueKey('pinB_${_selectedKind.name}_$_pinB'),
-                      initialValue: _pinOptions.contains(_pinB) ? _pinB : null,
-                      decoration: InputDecoration(
-                        labelText: _selectedKind == QueryKind.voltage
-                            ? 'V− pin'
-                            : 'Port− pin',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final ref in _pinOptions)
-                          DropdownMenuItem(
-                            value: ref,
-                            child: Text(
-                              formatPinRef(ref),
-                              style: engineeringTextStyle(fontSize: 12.5),
-                            ),
+                  items: [
+                    for (final ref in _pinOptions)
+                      DropdownMenuItem(
+                        value: ref,
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            formatPinRef(ref),
+                            style: engineeringTextStyle(fontSize: 12.5),
                           ),
-                      ],
-                      onChanged: (val) => setState(() {
-                        _pinB = val;
-                        _errorText = null;
-                      }),
-                    ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) => setState(() {
+                    _pinA = val;
+                    _errorText = null;
+                  }),
+                );
+                final pinBDropdown = DropdownButtonFormField<PinRef>(
+                  key: ValueKey('pinB_${_selectedKind.name}_$_pinB'),
+                  initialValue: _pinOptions.contains(_pinB) ? _pinB : null,
+                  decoration: InputDecoration(
+                    labelText: _selectedKind == QueryKind.voltage
+                        ? 'پین منفی (V−)'
+                        : 'پورت منفی',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
                   ),
-                ],
-              ),
+                  items: [
+                    for (final ref in _pinOptions)
+                      DropdownMenuItem(
+                        value: ref,
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            formatPinRef(ref),
+                            style: engineeringTextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) => setState(() {
+                    _pinB = val;
+                    _errorText = null;
+                  }),
+                );
+                if (constraints.maxWidth < 420) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      pinADropdown,
+                      const SizedBox(height: 10),
+                      pinBDropdown,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: pinADropdown),
+                    const SizedBox(width: 10),
+                    Expanded(child: pinBDropdown),
+                  ],
+                );
+              },
             ),
         ],
         if (needsElement) ...[
@@ -793,7 +808,7 @@ class _QueryListTile extends StatelessWidget {
             tooltip: 'ویرایش پرسش',
             icon: const Icon(Icons.edit_outlined, size: 20),
             style: IconButton.styleFrom(
-              minimumSize: const Size(44, 44),
+              minimumSize: const Size(48, 48),
               tapTargetSize: MaterialTapTargetSize.padded,
             ),
             onPressed: onEdit,
@@ -806,7 +821,7 @@ class _QueryListTile extends StatelessWidget {
               color: colorScheme.error,
             ),
             style: IconButton.styleFrom(
-              minimumSize: const Size(44, 44),
+              minimumSize: const Size(48, 48),
               tapTargetSize: MaterialTapTargetSize.padded,
             ),
             onPressed: onDelete,

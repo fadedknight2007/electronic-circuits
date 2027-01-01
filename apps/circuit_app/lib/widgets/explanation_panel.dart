@@ -2,6 +2,7 @@ import 'package:circuit_core/circuit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/circuit_analysis.dart';
+import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/typography.dart';
 import 'error_banner.dart';
@@ -21,13 +22,16 @@ class ExplanationPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!analysis.isValid) {
-      return Padding(
-        padding: const EdgeInsets.all(16),
-        child: ErrorBanner(
-          title: analysis.errorTitle ?? 'حل تشریحی در دسترس نیست',
-          message: analysis.errorMessage ?? '',
-          involvedIds: analysis.involvedIds,
-        ),
+      return ListView(
+        key: const PageStorageKey<String>('explanation_panel_scroll'),
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          ErrorBanner(
+            title: analysis.errorTitle ?? 'حل تشریحی در دسترس نیست',
+            message: analysis.errorMessage ?? '',
+            involvedIds: analysis.involvedIds,
+          ),
+        ],
       );
     }
 
@@ -42,7 +46,7 @@ class ExplanationPanel extends StatelessWidget {
 
 /// Reusable list of educational [ExplainStep] cards used both in the main
 /// [ExplanationPanel] and inside Thevenin/Norton auxiliary circuit modals.
-class ExplanationStepsList extends StatelessWidget {
+class ExplanationStepsList extends StatefulWidget {
   const ExplanationStepsList({
     super.key,
     required this.steps,
@@ -63,60 +67,152 @@ class ExplanationStepsList extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final showHighlightAction = onStepSelected != null;
+  State<ExplanationStepsList> createState() => _ExplanationStepsListState();
+}
 
-    return ListView.separated(
-      padding: padding,
-      shrinkWrap: shrinkWrap,
-      physics: physics,
-      itemCount: steps.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+class _ExplanationStepsListState extends State<ExplanationStepsList> {
+  final Set<int> _expandedIndices = {};
+  final List<GlobalKey> _stepKeys = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _syncKeys();
+    for (var i = 0; i < widget.steps.length; i++) {
+      final kind = widget.steps[i].kind;
+      if (kind == StepKind.kcl ||
+          kind == StepKind.supernode ||
+          kind == StepKind.constraint ||
+          i == 0) {
+        _expandedIndices.add(i);
+      }
+    }
+    if (widget.activeStepIndex != null) {
+      _expandedIndices.add(widget.activeStepIndex!);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ExplanationStepsList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.steps.length != widget.steps.length) {
+      _syncKeys();
+    }
+    if (widget.activeStepIndex != null &&
+        widget.activeStepIndex != oldWidget.activeStepIndex) {
+      final idx = widget.activeStepIndex!;
+      if (idx >= 0 && idx < _stepKeys.length) {
+        _expandedIndices.add(idx);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _stepKeys[idx].currentContext;
+          if (ctx != null && mounted) {
+            Scrollable.ensureVisible(
+              ctx,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: 0.15,
+            );
+          }
+        });
+      }
+    }
+  }
+
+  void _syncKeys() {
+    _stepKeys
+      ..clear()
+      ..addAll(List.generate(widget.steps.length, (_) => GlobalKey()));
+  }
+
+  void _goToStep(int index) {
+    final cb = widget.onStepSelected;
+    if (cb == null) return;
+    if (index < 0 || index >= widget.steps.length) return;
+    setState(() => _expandedIndices.add(index));
+    cb(index, widget.steps[index]);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _stepKeys[index].currentContext;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: 0.15,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final showNavigation =
+        widget.onStepSelected != null && widget.steps.isNotEmpty;
+    final activeIdx = widget.activeStepIndex;
+    final total = widget.steps.length;
+
+    final listView = ListView.separated(
+      key: const PageStorageKey<String>('explanation_steps_scroll'),
+      padding: widget.padding,
+      shrinkWrap: widget.shrinkWrap,
+      physics: widget.physics,
+      itemCount: widget.steps.length,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
       itemBuilder: (context, index) {
-        final step = steps[index];
-        final isActive = index == activeStepIndex;
-        final initiallyExpanded = step.kind == StepKind.kcl ||
-            step.kind == StepKind.supernode ||
-            step.kind == StepKind.constraint ||
-            index == 0;
+        final step = widget.steps[index];
+        final isActive = showNavigation && index == activeIdx;
+        final isExpanded = _expandedIndices.contains(index);
 
         return Material(
+          key: _stepKeys[index],
           color: isActive
-              ? colorScheme.primaryContainer.withValues(alpha: 0.35)
-              : colorScheme.surfaceContainerLow,
+              ? tokens.stepHighlight.withValues(alpha: 0.08)
+              : tokens.surface,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.card),
             side: BorderSide(
-              color: isActive
-                  ? colorScheme.primary
-                  : colorScheme.outlineVariant,
+              color: isActive ? tokens.stepHighlight : tokens.outline,
               width: isActive ? 1.5 : 1.0,
             ),
           ),
           child: ExpansionTile(
-            initiallyExpanded: initiallyExpanded,
-            tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-            childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            key: ValueKey('step_tile_${index}_$isExpanded'),
+            initiallyExpanded: isExpanded,
+            tilePadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: 2,
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              0,
+              AppSpacing.md,
+              AppSpacing.md,
+            ),
             shape: const Border(),
             collapsedShape: const Border(),
-            onExpansionChanged: showHighlightAction
-                ? (expanded) {
-                    if (expanded) {
-                      onStepSelected!(index, step);
-                    } else if (isActive) {
-                      onStepSelected!(null, null);
-                    }
-                  }
-                : null,
+            onExpansionChanged: (expanded) {
+              setState(() {
+                if (expanded) {
+                  _expandedIndices.add(index);
+                } else {
+                  _expandedIndices.remove(index);
+                }
+              });
+              if (showNavigation) {
+                if (expanded) {
+                  widget.onStepSelected!(index, step);
+                } else if (isActive) {
+                  widget.onStepSelected!(null, null);
+                }
+              }
+            },
             leading: CircleAvatar(
-              radius: 14,
-              backgroundColor:
-                  isActive ? colorScheme.primary : colorScheme.secondaryContainer,
-              foregroundColor: isActive
-                  ? colorScheme.onPrimary
-                  : colorScheme.onSecondaryContainer,
+              radius: 15,
+              backgroundColor: isActive
+                  ? tokens.stepHighlight
+                  : tokens.surfaceAlt,
+              foregroundColor: isActive ? tokens.onPrimary : tokens.ink,
               child: Text(
                 '${index + 1}',
                 style: engineeringTextStyle(
@@ -127,14 +223,15 @@ class ExplanationStepsList extends StatelessWidget {
             ),
             title: Text(
               stepKindTitle(step.kind),
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                color: tokens.ink,
+              ),
             ),
             subtitle: Text(
               stepKindDescription(step.kind),
-              style: TextStyle(
-                fontSize: 11.5,
-                color: colorScheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 11.5, color: tokens.inkMuted),
             ),
             children: [
               if (step.nodes.isNotEmpty || step.elements.isNotEmpty) ...[
@@ -146,20 +243,17 @@ class ExplanationStepsList extends StatelessWidget {
                     children: [
                       for (final node in step.nodes)
                         _TagChip(
-                          label: node == groundNode
+                          label: node == widget.groundNode
                               ? 'GND ($node)'
                               : 'N$node',
-                          color: colorScheme.primary,
+                          color: tokens.primary,
                         ),
                       for (final el in step.elements)
-                        _TagChip(
-                          label: el,
-                          color: colorScheme.tertiary,
-                        ),
+                        _TagChip(label: el, color: tokens.accent),
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpacing.sm + 2),
               ],
               if (step.equations.isEmpty)
                 Align(
@@ -168,10 +262,7 @@ class ExplanationStepsList extends StatelessWidget {
                     step.kind == StepKind.results
                         ? 'مقادیر عددی در تب «نتایج» قابل مشاهده است.'
                         : 'این مرحله ساختار توپولوژیکی مدار را مشخص می‌کند.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                    style: TextStyle(fontSize: 12.5, color: tokens.inkMuted),
                   ),
                 )
               else
@@ -182,16 +273,15 @@ class ExplanationStepsList extends StatelessWidget {
                         width: double.infinity,
                         margin: const EdgeInsets.only(bottom: 6),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
                         ),
                         decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: colorScheme.outlineVariant
-                                .withValues(alpha: 0.7),
+                          color: tokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.iconBox,
                           ),
+                          border: Border.all(color: tokens.outline),
                         ),
                         child: Directionality(
                           textDirection: TextDirection.ltr,
@@ -200,6 +290,7 @@ class ExplanationStepsList extends StatelessWidget {
                             style: engineeringTextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
+                              color: tokens.ink,
                               height: 1.4,
                             ),
                           ),
@@ -207,14 +298,20 @@ class ExplanationStepsList extends StatelessWidget {
                       ),
                   ],
                 ),
-              if (showHighlightAction) ...[
+              if (showNavigation) ...[
                 const SizedBox(height: 4),
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: TextButton.icon(
-                    onPressed: () => onStepSelected!(
+                    onPressed: () => widget.onStepSelected!(
                       isActive ? null : index,
                       isActive ? null : step,
+                    ),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      foregroundColor: isActive
+                          ? tokens.stepHighlight
+                          : tokens.inkMuted,
                     ),
                     icon: Icon(
                       isActive
@@ -223,7 +320,9 @@ class ExplanationStepsList extends StatelessWidget {
                       size: 16,
                     ),
                     label: Text(
-                      isActive ? 'لغو هایلایت روی طرحواره' : 'نمایش روی طرحواره',
+                      isActive
+                          ? 'لغو هایلایت روی طرحواره'
+                          : 'نمایش روی طرحواره',
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -233,6 +332,81 @@ class ExplanationStepsList extends StatelessWidget {
           ),
         );
       },
+    );
+
+    if (!showNavigation) {
+      return listView;
+    }
+
+    final current = activeIdx ?? -1;
+    final canPrev = current > 0;
+    final canNext = current < total - 1;
+    final counterText = activeIdx != null
+        ? '${activeIdx + 1} / $total'
+        : '— / $total';
+
+    return Column(
+      children: [
+        Expanded(child: listView),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            border: Border(top: BorderSide(color: tokens.outline)),
+          ),
+          child: Row(
+            children: [
+              TextButton.icon(
+                key: const Key('step_prev_button'),
+                onPressed: canPrev ? () => _goToStep(current - 1) : null,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: tokens.ink,
+                  disabledForegroundColor: tokens.inkMuted.withValues(
+                    alpha: 0.45,
+                  ),
+                ),
+                icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                label: const Text('قبلی'),
+              ),
+              Expanded(
+                child: Center(
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      counterText,
+                      key: const Key('step_counter_label'),
+                      style: engineeringTextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.inkMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('step_next_button'),
+                onPressed: canNext
+                    ? () => _goToStep(current < 0 ? 0 : current + 1)
+                    : null,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: tokens.ink,
+                  disabledForegroundColor: tokens.inkMuted.withValues(
+                    alpha: 0.45,
+                  ),
+                ),
+                icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                label: const Text('بعدی'),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -248,10 +422,10 @@ class _TagChip extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(AppRadius.capsule),
         ),
         child: Text(
           label,

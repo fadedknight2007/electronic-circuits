@@ -5,6 +5,7 @@ import '../state/circuit_analysis.dart';
 import '../state/what_if.dart';
 import '../theme/app_tokens.dart';
 import '../utils/equation_formatter.dart';
+import '../utils/numeric_input.dart';
 import '../utils/typography.dart';
 import 'error_banner.dart';
 
@@ -41,12 +42,20 @@ Future<core.Schematic?> showWhatIfComparison(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (context) => FractionallySizedBox(
-      heightFactor: 0.92,
-      child: _WhatIfComparisonContent(
-        baselineSchematic: baselineSchematic,
-        baselineAnalysis: baselineAnalysis,
-        isDialog: false,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadius.sheet),
+      ),
+    ),
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: FractionallySizedBox(
+        heightFactor: 0.92,
+        child: _WhatIfComparisonContent(
+          baselineSchematic: baselineSchematic,
+          baselineAnalysis: baselineAnalysis,
+          isDialog: false,
+        ),
       ),
     ),
   );
@@ -172,7 +181,8 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
   }
 
   void _onTextChanged(core.SchematicPart part, String raw) {
-    final check = validateWhatIfInput(part.type, raw);
+    final normalized = normalizeNumericInput(raw);
+    final check = validateWhatIfInput(part.type, normalized);
     setState(() {
       if (check.error != null) {
         // Keep the last valid numeric result and mark this field invalid.
@@ -299,18 +309,29 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
                       ],
                     );
                   }
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildParameterEditor(context),
-                        const SizedBox(height: 16),
-                        Divider(height: 1, color: colorScheme.outlineVariant),
-                        const SizedBox(height: 14),
-                        _buildComparisonBody(context),
-                      ],
-                    ),
+                  return Column(
+                    children: [
+                      if (_lastValidComparison != null)
+                        _KeyChangesStrip(comparison: _lastValidComparison!),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildParameterEditor(context),
+                              const SizedBox(height: 16),
+                              Divider(
+                                height: 1,
+                                color: colorScheme.outlineVariant,
+                              ),
+                              const SizedBox(height: 14),
+                              _buildComparisonBody(context),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -625,7 +646,6 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
   }
 
   Widget _buildComparisonBody(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final tokens = AppTokens.of(context);
 
     // If all inputs are valid but the modified circuit cannot be solved (e.g.,
@@ -700,75 +720,101 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
         ],
         _SectionTitle(title: 'ولتاژ گره‌ها (V)'),
         const SizedBox(height: 6),
-        Card(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: colorScheme.outlineVariant),
+        Container(
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            border: Border.all(color: tokens.outline),
           ),
           clipBehavior: Clip.antiAlias,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowHeight: 36,
-              dataRowMinHeight: 36,
-              dataRowMaxHeight: double.infinity,
-              columnSpacing: 16,
-              horizontalMargin: 10,
-              headingRowColor: WidgetStatePropertyAll(
-                colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+          child: Table(
+            columnWidths: const {
+              0: FlexColumnWidth(1.2),
+              1: FlexColumnWidth(1.1),
+              2: FlexColumnWidth(1.1),
+              3: FlexColumnWidth(1.4),
+            },
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            border: TableBorder(
+              horizontalInside: BorderSide(color: tokens.outline, width: 1),
+            ),
+            children: [
+              TableRow(
+                decoration: BoxDecoration(color: tokens.surfaceAlt),
+                children: [
+                  for (final h in const ['گره', 'قبل', 'بعد', 'تغییر (Δ)'])
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        h,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.inkMuted,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              columns: const [
-                DataColumn(label: Text('گره')),
-                DataColumn(label: Text('قبل')),
-                DataColumn(label: Text('بعد')),
-                DataColumn(label: Text('تغییر (Δ)')),
-              ],
-              rows: [
-                for (final row in comparison.nodeVoltages)
-                  DataRow(
+              for (final row in comparison.nodeVoltages)
+                TableRow(
+                  decoration: BoxDecoration(
                     color: row.voltage.changed
-                        ? WidgetStatePropertyAll(
-                            colorScheme.primaryContainer.withValues(
-                              alpha: 0.25,
-                            ),
-                          )
-                        : null,
-                    cells: [
-                      DataCell(
-                        Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: Text(
-                            row.isGround ? 'GND (${row.node})' : 'N${row.node}',
-                            style: engineeringTextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
+                        ? tokens.primary.withValues(alpha: 0.08)
+                        : Colors.transparent,
+                  ),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          row.isGround ? 'GND (${row.node})' : 'N${row.node}',
+                          style: engineeringTextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      DataCell(
-                        _MetricText(
-                          text: formatVoltage(row.voltage.before ?? 0.0),
-                        ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
                       ),
-                      DataCell(
-                        _MetricText(
-                          text: formatVoltage(row.voltage.after ?? 0.0),
-                          highlight: row.voltage.changed,
-                        ),
+                      child: _MetricText(
+                        text: formatVoltage(row.voltage.before ?? 0.0),
                       ),
-                      DataCell(
-                        _DeltaCell(
-                          delta: row.voltage,
-                          formatAbs: formatVoltage,
-                        ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
                       ),
-                    ],
-                  ),
-              ],
-            ),
+                      child: _MetricText(
+                        text: formatVoltage(row.voltage.after ?? 0.0),
+                        highlight: row.voltage.changed,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
+                      ),
+                      child: _DeltaCell(
+                        delta: row.voltage,
+                        formatAbs: formatVoltage,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -779,6 +825,102 @@ class _WhatIfComparisonContentState extends State<_WhatIfComparisonContent> {
           const SizedBox(height: 8),
         ],
       ],
+    );
+  }
+}
+
+class _KeyChangesStrip extends StatelessWidget {
+  const _KeyChangesStrip({required this.comparison});
+
+  final WhatIfComparison comparison;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final items = <(String label, String valueText)>[];
+
+    // Queries first.
+    for (final q in comparison.queries) {
+      if (!q.changed) continue;
+      for (final (label, kind, delta) in q.metrics) {
+        if (!delta.changed || delta.after == null) continue;
+        final text = switch (kind) {
+          'V' => formatVoltage(delta.after!),
+          'I' => formatCurrent(delta.after!),
+          'P' => formatPower(delta.after!),
+          'R' => formatResistance(delta.after!),
+          _ => delta.after!.toString(),
+        };
+        items.add((label, text));
+        if (items.length >= 3) break;
+      }
+      if (items.length >= 3) break;
+    }
+
+    // Otherwise largest changed branches.
+    if (items.length < 3) {
+      final changedBranches =
+          comparison.branches.where((b) => b.changed).toList()..sort((a, b) {
+            final da = (a.power.delta ?? 0).abs();
+            final db = (b.power.delta ?? 0).abs();
+            return db.compareTo(da);
+          });
+      for (final b in changedBranches) {
+        if (b.power.changed && b.power.after != null) {
+          items.add(('P(${b.elementId})', formatPower(b.power.after!)));
+        } else if (b.current.changed && b.current.after != null) {
+          items.add(('I(${b.elementId})', formatCurrent(b.current.after!)));
+        }
+        if (items.length >= 3) break;
+      }
+    }
+
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      key: const Key('what_if_key_changes_strip'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs + 2,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.surfaceAlt,
+        border: Border(bottom: BorderSide(color: tokens.outline)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (label, val) in items)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(AppRadius.capsule),
+                      border: Border.all(color: tokens.outline),
+                    ),
+                    child: Text(
+                      '$label: $val',
+                      style: engineeringTextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
