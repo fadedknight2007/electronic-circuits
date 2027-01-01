@@ -144,18 +144,56 @@ Set<String> _findCccsCycleBreakers(
   return breakers;
 }
 
+List<String> _findControlledOpampIds(
+  List<Element> elements,
+  Map<String, Element> byId,
+) {
+  final matched = <String>{};
+  final visited = <String>{};
+  final queue = Queue<String>();
+
+  for (final element in elements) {
+    final control = element.control;
+    if (control != null && control.isCurrent) {
+      final ref = control.current!;
+      if (visited.add(ref)) {
+        queue.add(ref);
+      }
+    }
+  }
+
+  while (queue.isNotEmpty) {
+    final id = queue.removeFirst();
+    final element = byId[id]!;
+    if (element.type == ElementType.opamp) {
+      matched.add(id);
+    } else if (element.type == ElementType.cccs) {
+      final ref = element.control!.current!;
+      if (visited.add(ref)) {
+        queue.add(ref);
+      }
+    }
+  }
+
+  if (matched.isEmpty) {
+    return const [];
+  }
+  return [
+    for (final element in elements)
+      if (matched.contains(element.id)) element.id,
+  ];
+}
+
 Explanation explain(Netlist netlist) {
   final solution = solve(netlist);
-  final opampIds = [
-    for (final element in netlist.elements)
-      if (element.type == ElementType.opamp) element.id,
-  ];
-  if (opampIds.isNotEmpty) {
-    throw ExplainNotSupported(opampIds);
-  }
   final ground = netlist.ground;
   final elements = netlist.elements;
   final byId = <String, Element>{for (final e in elements) e.id: e};
+
+  final controlledOpampIds = _findControlledOpampIds(elements, byId);
+  if (controlledOpampIds.isNotEmpty) {
+    throw ExplainNotSupported(controlledOpampIds);
+  }
 
   final allNodesSet = <String>{ground};
   for (final element in elements) {
@@ -248,6 +286,13 @@ Explanation explain(Netlist netlist) {
     if (_isVoltageType(element.type) &&
         !unknownVoltageSources.contains(element.id)) {
       uf.union(nodeIndex[element.nodes[0]]!, nodeIndex[element.nodes[1]]!);
+    }
+  }
+  // Join each op-amp output node with ground so no KCL/supernode is written
+  // for it or for nodes tied to it via non-S voltage sources.
+  for (final element in elements) {
+    if (element.type == ElementType.opamp) {
+      uf.union(nodeIndex[element.nodes[2]]!, nodeIndex[ground]!);
     }
   }
   final groundRoot = uf.find(nodeIndex[ground]!);
@@ -358,7 +403,30 @@ Explanation explain(Netlist netlist) {
     );
   }
 
-  // 4. supernode (groups of 2+ nodes without ground)
+  // 4. opampIdeal (one per op-amp, in element order)
+  final opampIdealEquations = <Equation>[];
+  for (final element in elements) {
+    if (element.type != ElementType.opamp) {
+      continue;
+    }
+    final inp = element.nodes[0];
+    final inn = element.nodes[1];
+    final eq = Equation(
+      left: voltageDiffTerms(inp, ground, 1.0),
+      right: voltageDiffTerms(inn, ground, 1.0),
+    );
+    opampIdealEquations.add(eq);
+    steps.add(
+      ExplainStep(
+        kind: StepKind.opampIdeal,
+        nodes: List<String>.from(element.nodes),
+        elements: [element.id],
+        equations: [eq],
+      ),
+    );
+  }
+
+  // 5. supernode (groups of 2+ nodes without ground)
   for (final group in nonGroundGroups) {
     if (group.length < 2) {
       continue;
@@ -388,6 +456,9 @@ Explanation explain(Netlist netlist) {
     final terms = <Term>[];
     final boundaryElements = <String>[];
     for (final element in elements) {
+      if (element.type == ElementType.opamp) {
+        continue;
+      }
       final aIn = groupSet.contains(element.nodes[0]);
       final bIn = groupSet.contains(element.nodes[1]);
       if (aIn == bIn) {
@@ -440,6 +511,7 @@ Explanation explain(Netlist netlist) {
         ),
   ];
   final systemEquations = <Equation>[
+    ...opampIdealEquations,
     ...kclEquations,
     ...constraintEquations,
     ...cycleEquations,
@@ -462,7 +534,43 @@ Explanation explain(Netlist netlist) {
     );
   }
 
-  // 8. results
+  // opampOutput (one per op-amp, after solution)
+  for (final element in elements) {
+    if (element.type != ElementType.opamp) {
+      continue;
+    }
+    final out = element.nodes[2];
+    final rightTerms = <Term>[];
+    for (final other in elements) {
+      if (other.type == ElementType.opamp) {
+        continue;
+      }
+      final a = other.nodes[0];
+      final b = other.nodes[1];
+      if (a == b) {
+        continue;
+      }
+      if (a == out) {
+        rightTerms.addAll(currentExpr(other.id, 1.0));
+      } else if (b == out) {
+        rightTerms.addAll(currentExpr(other.id, -1.0));
+      }
+    }
+    final eq = Equation(
+      left: [UnknownCurrent(1.0, element.id)],
+      right: rightTerms.isEmpty ? const [Constant(0.0)] : rightTerms,
+    );
+    steps.add(
+      ExplainStep(
+        kind: StepKind.opampOutput,
+        nodes: [out],
+        elements: [element.id],
+        equations: [eq],
+      ),
+    );
+  }
+
+  // results
   if (elements.isNotEmpty) {
     final queriedNodes = <String>{};
     final queriedElements = <String>{};

@@ -40,6 +40,7 @@ class ExplanationPanel extends StatelessWidget {
       groundNode: analysis.netlist?.ground ?? '0',
       activeStepIndex: activeStepIndex,
       onStepSelected: onStepSelected,
+      positiveFeedbackIds: analysis.positiveFeedbackIds,
     );
   }
 }
@@ -53,6 +54,7 @@ class ExplanationStepsList extends StatefulWidget {
     this.groundNode = '0',
     this.activeStepIndex,
     this.onStepSelected,
+    this.positiveFeedbackIds = const {},
     this.shrinkWrap = false,
     this.physics,
     this.padding = const EdgeInsets.all(14),
@@ -62,6 +64,7 @@ class ExplanationStepsList extends StatefulWidget {
   final String groundNode;
   final int? activeStepIndex;
   final void Function(int? index, ExplainStep? step)? onStepSelected;
+  final Set<String> positiveFeedbackIds;
   final bool shrinkWrap;
   final ScrollPhysics? physics;
   final EdgeInsetsGeometry padding;
@@ -83,6 +86,8 @@ class _ExplanationStepsListState extends State<ExplanationStepsList> {
       if (kind == StepKind.kcl ||
           kind == StepKind.supernode ||
           kind == StepKind.constraint ||
+          kind == StepKind.opampIdeal ||
+          kind == StepKind.opampOutput ||
           i == 0) {
         _expandedIndices.add(i);
       }
@@ -300,6 +305,31 @@ class _ExplanationStepsListState extends State<ExplanationStepsList> {
                         ),
                       ),
                   ],
+                ),
+              if (step.kind == StepKind.opampIdeal &&
+                  step.elements.any(widget.positiveFeedbackIds.contains))
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: AppSpacing.xs),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                    border: Border.all(
+                      color: tokens.warning.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    'هشدار: فیدبک مثبت تشخیص داده شد؛ این جواب ریاضی در مدار واقعی پایدار نیست.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.warning,
+                    ),
+                  ),
                 ),
               if (showNavigation) ...[
                 const SizedBox(height: 4),

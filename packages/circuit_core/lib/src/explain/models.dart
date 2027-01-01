@@ -5,10 +5,12 @@ enum StepKind {
   reference,
   knownVoltages,
   controlVariables,
+  opampIdeal,
   supernode,
   kcl,
   constraint,
   solution,
+  opampOutput,
   results,
 }
 

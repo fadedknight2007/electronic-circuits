@@ -214,6 +214,8 @@ String stepKindTitle(StepKind kind) {
       return 'ولتاژ گره‌های معلوم';
     case StepKind.controlVariables:
       return 'تعریف متغیرهای کنترلی';
+    case StepKind.opampIdeal:
+      return 'آپ‌امپ ایده‌آل';
     case StepKind.supernode:
       return 'شناسایی ابرگره';
     case StepKind.kcl:
@@ -222,6 +224,8 @@ String stepKindTitle(StepKind kind) {
       return 'معادله قیدی منبع ولتاژ';
     case StepKind.solution:
       return 'دستگاه معادلات خطی (MNA)';
+    case StepKind.opampOutput:
+      return 'جریان و توان خروجی آپ‌امپ';
     case StepKind.results:
       return 'نتایج نهایی تحلیل';
   }
@@ -235,6 +239,8 @@ String stepKindDescription(StepKind kind) {
       return 'گره‌هایی که مستقیماً با منبع ولتاژ به زمین متصل‌اند مقدار ولتاژ مشخص دارند.';
     case StepKind.controlVariables:
       return 'متغیر کنترلی منابع وابسته بر حسب ولتاژ گره‌ها یا جریان شاخه‌ها بیان می‌شود.';
+    case StepKind.opampIdeal:
+      return 'جریان هر دو ورودی صفر است و به‌دلیل فیدبک منفی، ولتاژ دو ورودی برابر است. برای گره خروجی (و گره‌هایی که با منبع ولتاژ به آن وصل‌اند) KCL نمی‌نویسیم، چون جریان خروجی آپ‌امپ مجهول است.';
     case StepKind.supernode:
       return 'گره‌های متصل به یک منبع ولتاژ شناور در یک ابرگره ادغام می‌شوند تا KCL مشترک نوشته شود.';
     case StepKind.kcl:
@@ -243,6 +249,8 @@ String stepKindDescription(StepKind kind) {
       return 'اختلاف پتانسیل دو سر منبع ولتاژ معادله قیدی اضافی را ایجاد می‌کند.';
     case StepKind.solution:
       return 'تمام معادلات KCL و قیدی در قالب یک دستگاه خطی هم‌زمان حل می‌شوند.';
+    case StepKind.opampOutput:
+      return 'پس از یافتن ولتاژ گره‌ها، I_out از KCL گره خروجی به دست می‌آید و توان جذب‌شده P = −V_out · I_out است؛ مقدار منفی یعنی آپ‌امپ از تغذیه‌ی خود توان تحویل می‌دهد.';
     case StepKind.results:
       return 'ولتاژ تمام گره‌ها و جریان و توان مصرفی/تولیدی تمام المان‌ها محاسبه شد.';
   }
@@ -421,7 +429,7 @@ String formatSchematicQuery(SchematicQuery query) {
     return (
       title: 'توضیح گام‌به‌گام پشتیبانی نمی‌شود',
       message:
-          'تولید توضیح گام‌به‌گام برای مدارهای دارای آپ‌امپ هنوز پشتیبانی نمی‌شود.',
+          'تولید توضیح گام‌به‌گام برای منبع وابسته به جریان خروجی آپ‌امپ هنوز پشتیبانی نمی‌شود، اما حل عددی مدار انجام می‌شود.',
       involvedIds: error.involvedIds,
     );
   }

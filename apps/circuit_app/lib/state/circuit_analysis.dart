@@ -17,6 +17,7 @@ class CircuitAnalysisResult {
     this.involvedIds = const [],
     this.missingValueIds = const [],
     this.missingControlIds = const [],
+    this.warnings = const [],
   });
 
   factory CircuitAnalysisResult.analyze(Schematic schematic) {
@@ -74,6 +75,11 @@ class CircuitAnalysisResult {
       }
     }
 
+    var warnings = const <CircuitWarning>[];
+    if (explanation != null) {
+      warnings = circuitWarnings(conversion.netlist);
+    }
+
     return CircuitAnalysisResult._(
       conversion: conversion,
       explanation: explanation,
@@ -84,6 +90,7 @@ class CircuitAnalysisResult {
       errorTitle: errorTitle,
       errorMessage: errorMessage,
       involvedIds: involvedIds,
+      warnings: warnings,
     );
   }
 
@@ -98,6 +105,12 @@ class CircuitAnalysisResult {
   final List<String> involvedIds;
   final List<String> missingValueIds;
   final List<String> missingControlIds;
+  final List<CircuitWarning> warnings;
+
+  Set<String> get positiveFeedbackIds => {
+    for (final w in warnings)
+      if (w is PositiveFeedback) w.opampId,
+  };
 
   bool get isValid => explanation != null && conversion != null;
   Solution? get solution => explanation?.solution;
