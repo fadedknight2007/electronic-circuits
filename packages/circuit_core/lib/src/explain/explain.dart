@@ -256,6 +256,9 @@ Explanation explain(Netlist netlist) {
         return [UnknownCurrent(s, elementId)];
       case ElementType.opamp:
         throw StateError('OPAMP is not supported by explain.');
+      case ElementType.c:
+      case ElementType.l:
+        throw StateError('${element.type.jsonName} is not supported by explain.');
     }
   }
 
@@ -275,6 +278,8 @@ Explanation explain(Netlist netlist) {
       case ElementType.vccs:
       case ElementType.cccs:
       case ElementType.opamp:
+      case ElementType.c:
+      case ElementType.l:
         throw StateError(element.type.jsonName);
     }
     return Equation(left: left, right: right);

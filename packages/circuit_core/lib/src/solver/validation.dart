@@ -79,16 +79,64 @@ final class ExplainNotSupported extends CircuitError {
         );
 }
 
-bool _isVoltageSource(ElementType type) =>
+final class AcCircuit extends CircuitError {
+  AcCircuit(List<String> acSourceIds)
+      : super(
+          'DC solver cannot analyze a circuit with AC source(s): '
+          '${acSourceIds.join(', ')}.',
+          acSourceIds,
+        );
+}
+
+final class CapacitorCutset extends CircuitError {
+  CapacitorCutset(List<String> ids)
+      : super(
+          'Node(s) cut off from ground in DC by capacitor(s) '
+          '(voltage undetermined without initial charge).',
+          ids,
+        );
+}
+
+final class NoAcSource extends CircuitError {
+  NoAcSource()
+      : super('AC analysis requires at least one AC source.', const []);
+}
+
+final class MissingFrequency extends CircuitError {
+  MissingFrequency()
+      : super('AC analysis requires "acFrequency" to be specified.', const []);
+}
+
+final class MixedSources extends CircuitError {
+  MixedSources(List<String> dcSourceIds)
+      : super(
+          'Non-zero DC source(s) cannot be mixed with AC sources: '
+          '${dcSourceIds.join(', ')}.',
+          dcSourceIds,
+        );
+}
+
+final class ReactiveExplainNotSupported extends CircuitError {
+  ReactiveExplainNotSupported(List<String> ids)
+      : super(
+          'Step-by-step explanation is not yet supported for reactive or AC '
+          'circuit element(s): ${ids.join(', ')}.',
+          ids,
+        );
+}
+
+bool _isVoltageSource(ElementType type, {required bool isAc}) =>
     type == ElementType.v ||
     type == ElementType.vcvs ||
     type == ElementType.ccvs ||
-    type == ElementType.opamp;
+    type == ElementType.opamp ||
+    (!isAc && type == ElementType.l);
 
-bool _isCurrentSource(ElementType type) =>
+bool _isCurrentSource(ElementType type, {required bool isAc}) =>
     type == ElementType.i ||
     type == ElementType.vccs ||
-    type == ElementType.cccs;
+    type == ElementType.cccs ||
+    (!isAc && type == ElementType.c);
 
 class _Edge {
   const _Edge(this.elementId, this.otherNode);
@@ -97,12 +145,21 @@ class _Edge {
   final String otherNode;
 }
 
-/// Validates [netlist] structural constraints in the required order:
+/// Validates [netlist] structural constraints for DC analysis in order:
 /// 1. [NoGround]
 /// 2. [FloatingNode]
-/// 3. [VoltageSourceLoop]
-/// 4. [CurrentSourceCutset]
-void validateNetlist(Netlist netlist) {
+/// 3. [VoltageSourceLoop] (including inductors `L`)
+/// 4. [CapacitorCutset] / [CurrentSourceCutset] (including capacitors `C`)
+void validateNetlist(Netlist netlist) => _validateNetlist(netlist, isAc: false);
+
+/// Validates [netlist] structural constraints for AC analysis in order:
+/// 1. [NoGround]
+/// 2. [FloatingNode]
+/// 3. [VoltageSourceLoop] (excluding `L`, which is passive in AC)
+/// 4. [CurrentSourceCutset] (excluding `C`, which is passive in AC)
+void validateNetlistAc(Netlist netlist) => _validateNetlist(netlist, isAc: true);
+
+void _validateNetlist(Netlist netlist, {required bool isAc}) {
   final ground = netlist.ground;
   final elements = netlist.elements;
 
@@ -135,16 +192,16 @@ void validateNetlist(Netlist netlist) {
     throw FloatingNode(floatingNodes);
   }
 
-  // 3. VoltageSourceLoop (V, VCVS, CCVS, OPAMP)
-  final loopIds = _findVoltageSourceLoop(elements, ground);
+  // 3. VoltageSourceLoop (V, VCVS, CCVS, OPAMP; plus L in DC)
+  final loopIds = _findVoltageSourceLoop(elements, ground, isAc: isAc);
   if (loopIds != null) {
     throw VoltageSourceLoop(loopIds);
   }
 
-  // 4. CurrentSourceCutset (remove I, VCCS, CCCS)
+  // 4. CurrentSourceCutset / CapacitorCutset (remove I, VCCS, CCCS; plus C in DC)
   final nonCurrentAdj = <String, List<_Edge>>{};
   for (final element in elements) {
-    if (_isCurrentSource(element.type)) {
+    if (_isCurrentSource(element.type, isAc: isAc)) {
       continue;
     }
     final (a, b) = element.type == ElementType.opamp
@@ -160,15 +217,22 @@ void validateNetlist(Netlist netlist) {
     ..sort();
   if (cutNodes.isNotEmpty) {
     final crossingSources = <String>[];
+    var involvesCapacitor = false;
     for (final element in elements) {
-      if (!_isCurrentSource(element.type)) {
+      if (!_isCurrentSource(element.type, isAc: isAc)) {
         continue;
       }
       final aReachable = reachableWithoutCurrent.contains(element.nodes[0]);
       final bReachable = reachableWithoutCurrent.contains(element.nodes[1]);
       if (aReachable != bReachable) {
         crossingSources.add(element.id);
+        if (element.type == ElementType.c) {
+          involvesCapacitor = true;
+        }
       }
+    }
+    if (!isAc && involvesCapacitor) {
+      throw CapacitorCutset([...cutNodes, ...crossingSources]);
     }
     throw CurrentSourceCutset([...cutNodes, ...crossingSources]);
   }
@@ -192,13 +256,17 @@ Set<String> _bfs(String start, Map<String, List<_Edge>> adj) {
   return visited;
 }
 
-List<String>? _findVoltageSourceLoop(List<Element> elements, String ground) {
+List<String>? _findVoltageSourceLoop(
+  List<Element> elements,
+  String ground, {
+  required bool isAc,
+}) {
   final adj = <String, List<_Edge>>{};
   final nodes = <String>[];
   final seenNodes = <String>{};
 
   for (final element in elements) {
-    if (!_isVoltageSource(element.type)) {
+    if (!_isVoltageSource(element.type, isAc: isAc)) {
       continue;
     }
     final (a, b) = element.type == ElementType.opamp

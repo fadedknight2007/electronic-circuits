@@ -56,6 +56,7 @@ _MnaSystem _assembleMna(
   Netlist netlist, {
   bool zeroIndependentSources = false,
   int? testOpampIndex,
+  double s = 0.0,
 }) {
   final ground = netlist.ground;
   final elements = netlist.elements;
@@ -182,6 +183,16 @@ _MnaSystem _assembleMna(
         final ctrlCol = numNodes + elementIndex[element.control!.current!]!;
         matrix[row][iCol] += 1.0;
         matrix[row][ctrlCol] -= element.value;
+      case ElementType.c:
+        // i - s*C*(va - vb) = 0  =>  -s*C*va + s*C*vb + i = 0
+        addVoltageCoeff(row, a, -s * element.value, element.id);
+        addVoltageCoeff(row, b, s * element.value, element.id);
+        matrix[row][iCol] += 1.0;
+      case ElementType.l:
+        // (va - vb) - s*L*i = 0
+        addVoltageCoeff(row, a, 1.0, element.id);
+        addVoltageCoeff(row, b, -1.0, element.id);
+        matrix[row][iCol] -= s * element.value;
       case ElementType.opamp:
         throw StateError('Handled above.');
     }
@@ -200,6 +211,13 @@ _MnaSystem _assembleMna(
 /// Solves a DC [netlist] using Modified Nodal Analysis with every non-ground
 /// node voltage and every element current as unknowns.
 Solution solve(Netlist netlist) {
+  final acSourceIds = [
+    for (final element in netlist.elements)
+      if (element.ac != null) element.id,
+  ];
+  if (acSourceIds.isNotEmpty) {
+    throw AcCircuit(acSourceIds);
+  }
   validateNetlist(netlist);
 
   final ground = netlist.ground;
@@ -251,15 +269,22 @@ Solution solve(Netlist netlist) {
 
 /// Computes heuristic [CircuitWarning]s for [netlist].
 ///
-/// This is a heuristic check, not an error: for each op-amp `k`, all
-/// independent voltage and current sources are set to `0`, `k`'s constraint
-/// row is replaced with `v(out_k) = 1` (while dependent sources and other
-/// op-amps remain active), and `PositiveFeedback(k.id)` is emitted when
-/// `v(inp_k) - v(inn_k) > 1e-9`. Singular test systems and op-amps whose
-/// `out` pin is tied to ground emit nothing.
+/// This is a heuristic check, not a stability analysis or error: for each
+/// op-amp `k`, all independent voltage and current sources are set to `0`,
+/// `k`'s constraint row is replaced with `v(out_k) = 1` (while dependent
+/// sources and other op-amps remain active), and `PositiveFeedback(k.id)` is
+/// emitted when `v(inp_k) - v(inn_k) > 1e-9`.
+///
+/// Reactive elements `C` and `L` are evaluated at real `s = omega` when the
+/// netlist has at least one `ac` source and an `acFrequency`; otherwise
+/// `s = 0`. Singular test systems and op-amps whose `out` pin is tied to
+/// ground emit nothing.
 List<CircuitWarning> circuitWarnings(Netlist netlist) {
   final ground = netlist.ground;
   final elements = netlist.elements;
+  final hasAcSource = elements.any((e) => e.ac != null);
+  final freq = netlist.acFrequency;
+  final s = (hasAcSource && freq != null) ? freq.omega : 0.0;
   final warnings = <CircuitWarning>[];
 
   for (var k = 0; k < elements.length; k++) {
@@ -279,6 +304,7 @@ List<CircuitWarning> circuitWarnings(Netlist netlist) {
       netlist,
       zeroIndependentSources: true,
       testOpampIndex: k,
+      s: s,
     );
 
     final List<double> x;

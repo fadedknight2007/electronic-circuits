@@ -152,6 +152,8 @@ Solution? _trySolve(Netlist netlist) {
     return null;
   } on CurrentSourceCutset {
     return null;
+  } on CapacitorCutset {
+    return null;
   }
 }
 
@@ -210,6 +212,7 @@ TheveninResult thevenin(
   final openCircuit = Netlist(
     ground: n.ground,
     elements: remaining,
+    acFrequency: n.acFrequency,
   );
 
   final shortCircuit = Netlist(
@@ -223,6 +226,7 @@ TheveninResult thevenin(
         value: 0.0,
       ),
     ],
+    acFrequency: n.acFrequency,
   );
 
   final zeroedElements = <Element>[
@@ -250,6 +254,7 @@ TheveninResult thevenin(
         value: 1.0,
       ),
     ],
+    acFrequency: n.acFrequency,
   );
 
   final openSol = _trySolve(openCircuit);

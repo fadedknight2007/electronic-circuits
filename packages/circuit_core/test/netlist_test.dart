@@ -23,7 +23,16 @@ void main() {
       expect(netlist.elements.length, 7);
       expect(
         netlist.elements.map((e) => e.type).toSet(),
-        equals(ElementType.values.where((t) => t != ElementType.opamp).toSet()),
+        equals(
+          ElementType.values
+              .where(
+                (t) =>
+                    t != ElementType.opamp &&
+                    t != ElementType.c &&
+                    t != ElementType.l,
+              )
+              .toSet(),
+        ),
       );
 
       final reencoded = jsonEncode(netlist.toJson());
