@@ -18,8 +18,12 @@ enum EditorTool {
   wire,
   delete,
   resistor,
+  capacitor,
+  inductor,
   voltageSource,
   currentSource,
+  acVoltage,
+  acCurrent,
   vcvs,
   vccs,
   ccvs,
@@ -33,9 +37,15 @@ extension EditorToolPartType on EditorTool {
     switch (this) {
       case EditorTool.resistor:
         return PartType.r;
+      case EditorTool.capacitor:
+        return PartType.c;
+      case EditorTool.inductor:
+        return PartType.l;
       case EditorTool.voltageSource:
+      case EditorTool.acVoltage:
         return PartType.v;
       case EditorTool.currentSource:
+      case EditorTool.acCurrent:
         return PartType.i;
       case EditorTool.vcvs:
         return PartType.vcvs;

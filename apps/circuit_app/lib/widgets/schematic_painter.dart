@@ -534,7 +534,7 @@ class SchematicPainter extends CustomPainter {
   }
 
   static String _formatLabelValueText(SchematicPart part) {
-    final base = formatPartValue(part.type, part.value);
+    final base = formatSchematicPartValue(part);
     final ctrl = part.control;
     if (ctrl == null) {
       if (part.type.controlKind != ControlKind.none) {
@@ -855,7 +855,9 @@ class SchematicPainter extends CustomPainter {
 
     final halfBody = math.min(24.0, dist * 0.36);
     final halfSymbol = switch (part.type) {
-      PartType.r || PartType.c || PartType.l => halfBody,
+      PartType.r => halfBody,
+      PartType.c => 6.0,
+      PartType.l => halfBody,
       PartType.v || PartType.i => 20.0,
       PartType.vcvs || PartType.ccvs || PartType.vccs || PartType.cccs => 22.0,
       PartType.gnd || PartType.opamp => 0.0,
@@ -875,14 +877,16 @@ class SchematicPainter extends CustomPainter {
       );
     }
 
-    canvas.drawLine(Offset(-dist / 2, 0), Offset(-halfBody, 0), bodyPaint);
-    canvas.drawLine(Offset(halfBody, 0), Offset(dist / 2, 0), bodyPaint);
+    canvas.drawLine(Offset(-dist / 2, 0), Offset(-halfSymbol, 0), bodyPaint);
+    canvas.drawLine(Offset(halfSymbol, 0), Offset(dist / 2, 0), bodyPaint);
 
     switch (part.type) {
       case PartType.r:
-      case PartType.c:
-      case PartType.l:
         _drawResistorBody(canvas, halfBody, bodyPaint);
+      case PartType.c:
+        _drawCapacitorBody(canvas, halfSymbol, bodyPaint);
+      case PartType.l:
+        _drawInductorBody(canvas, halfBody, bodyPaint);
       case PartType.v:
         _drawCircleSource(
           canvas,
@@ -891,6 +895,7 @@ class SchematicPainter extends CustomPainter {
           bodyPaint,
           angle: angle,
           isVoltage: true,
+          isAc: part.ac != null,
         );
       case PartType.i:
         _drawCircleSource(
@@ -900,6 +905,7 @@ class SchematicPainter extends CustomPainter {
           bodyPaint,
           angle: angle,
           isVoltage: false,
+          isAc: part.ac != null,
         );
       case PartType.vcvs:
       case PartType.ccvs:
@@ -1144,6 +1150,52 @@ class SchematicPainter extends CustomPainter {
     );
   }
 
+  void _drawCapacitorBody(Canvas canvas, double halfGap, Paint paint) {
+    const halfPlate = 12.0;
+    canvas.drawLine(
+      Offset(-halfGap, -halfPlate),
+      Offset(-halfGap, halfPlate),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(halfGap, -halfPlate),
+      Offset(halfGap, halfPlate),
+      paint,
+    );
+  }
+
+  void _drawInductorBody(Canvas canvas, double halfBody, Paint paint) {
+    const coils = 4;
+    final diameter = (halfBody * 2) / coils;
+    final r = diameter / 2;
+    final path = Path();
+    for (var i = 0; i < coils; i++) {
+      final left = -halfBody + i * diameter;
+      final rect = Rect.fromLTWH(left, -r, diameter, diameter);
+      if (i == 0) {
+        path.moveTo(left, 0);
+      }
+      path.arcTo(rect, math.pi, math.pi, false);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  void _drawSineWave(Canvas canvas, Offset center, double halfWidth, double amp, Paint paint) {
+    final path = Path();
+    const steps = 16;
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final x = center.dx - halfWidth + t * halfWidth * 2;
+      final y = center.dy - math.sin(t * 2 * math.pi) * amp;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(path, paint);
+  }
+
   void _drawCircleSource(
     Canvas canvas,
     double radius,
@@ -1151,11 +1203,61 @@ class SchematicPainter extends CustomPainter {
     Paint paint, {
     required double angle,
     required bool isVoltage,
+    bool isAc = false,
   }) {
     canvas.drawCircle(Offset.zero, radius, Paint()..color = fillColor);
     canvas.drawCircle(Offset.zero, radius, paint);
     if (isVoltage) {
-      _drawPlusMinus(canvas, radius * 0.48, angle, paint);
+      if (isAc) {
+        // Upright '+' and '−' near pin ends + centered upright sine wave.
+        final signPaint = Paint()
+          ..color = paint.color
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round;
+        // Centered upright sine wave.
+        canvas.save();
+        canvas.rotate(-angle);
+        _drawSineWave(canvas, Offset.zero, 6.2, 3.6, signPaint);
+        canvas.restore();
+        // '+' toward pin a (-x) and '−' toward pin b (+x), drawn upright.
+        const arm = 2.6;
+        final plusPos = Offset(-radius * 0.56, 0);
+        final minusPos = Offset(radius * 0.56, 0);
+        canvas.save();
+        canvas.translate(plusPos.dx, plusPos.dy);
+        canvas.rotate(-angle);
+        canvas.drawLine(const Offset(-arm, 0), const Offset(arm, 0), signPaint);
+        canvas.drawLine(const Offset(0, -arm), const Offset(0, arm), signPaint);
+        canvas.restore();
+        canvas.save();
+        canvas.translate(minusPos.dx, minusPos.dy);
+        canvas.rotate(-angle);
+        canvas.drawLine(const Offset(-arm, 0), const Offset(arm, 0), signPaint);
+        canvas.restore();
+      } else {
+        _drawPlusMinus(canvas, radius * 0.48, angle, paint);
+      }
+    } else if (isAc) {
+      // Direction arrow (from -> to) cleanly separated from upright sine wave.
+      final symPaint = Paint()
+        ..color = paint.color
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      // Arrow offset perpendicular above axis (or left of vertical axis).
+      final perpSign = math.cos(angle).abs() >= math.sin(angle).abs() ? 1.0 : -1.0;
+      final arrowY = -5.5 * perpSign;
+      final sineY = 5.5 * perpSign;
+      final ax = radius * 0.52;
+      canvas.drawLine(Offset(-ax, arrowY), Offset(ax, arrowY), symPaint);
+      canvas.drawLine(Offset(ax - 4.0, arrowY - 3.2), Offset(ax, arrowY), symPaint);
+      canvas.drawLine(Offset(ax - 4.0, arrowY + 3.2), Offset(ax, arrowY), symPaint);
+      // Upright sine wave on opposite side of center.
+      canvas.save();
+      canvas.translate(0, sineY);
+      canvas.rotate(-angle);
+      _drawSineWave(canvas, Offset.zero, 6.0, 2.8, symPaint);
+      canvas.restore();
     } else {
       _drawArrow(canvas, radius * 0.55, paint);
     }

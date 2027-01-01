@@ -55,6 +55,16 @@ const List<ToolPaletteCategory> kToolPaletteCategories = [
         icon: Icons.waves_rounded,
       ),
       ToolPaletteItem(
+        tool: EditorTool.capacitor,
+        label: 'خازن (C)',
+        icon: Icons.electrical_services_rounded,
+      ),
+      ToolPaletteItem(
+        tool: EditorTool.inductor,
+        label: 'سلف (L)',
+        icon: Icons.waves_rounded,
+      ),
+      ToolPaletteItem(
         tool: EditorTool.voltageSource,
         label: 'منبع ولتاژ (V)',
         icon: Icons.battery_charging_full_rounded,
@@ -63,6 +73,16 @@ const List<ToolPaletteCategory> kToolPaletteCategories = [
         tool: EditorTool.currentSource,
         label: 'منبع جریان (I)',
         icon: Icons.arrow_forward_rounded,
+      ),
+      ToolPaletteItem(
+        tool: EditorTool.acVoltage,
+        label: 'منبع ولتاژ سینوسی (AC)',
+        icon: Icons.graphic_eq_rounded,
+      ),
+      ToolPaletteItem(
+        tool: EditorTool.acCurrent,
+        label: 'منبع جریان سینوسی (AC)',
+        icon: Icons.graphic_eq_rounded,
       ),
       ToolPaletteItem(
         tool: EditorTool.ground,
@@ -139,6 +159,10 @@ const List<ToolPaletteCategory> kToolPaletteCategories = [
 bool isPaletteOnlyTool(EditorTool tool) {
   switch (tool) {
     case EditorTool.ground:
+    case EditorTool.capacitor:
+    case EditorTool.inductor:
+    case EditorTool.acVoltage:
+    case EditorTool.acCurrent:
     case EditorTool.vcvs:
     case EditorTool.vccs:
     case EditorTool.ccvs:
@@ -169,8 +193,12 @@ String editorToolHint(EditorTool tool) {
     case EditorTool.opamp:
       return 'برای قرار دادن آپ‌امپ ایده‌آل، روی یک نقطه شبکه بزنید.';
     case EditorTool.resistor:
+    case EditorTool.capacitor:
+    case EditorTool.inductor:
     case EditorTool.voltageSource:
     case EditorTool.currentSource:
+    case EditorTool.acVoltage:
+    case EditorTool.acCurrent:
     case EditorTool.vcvs:
     case EditorTool.vccs:
     case EditorTool.ccvs:
