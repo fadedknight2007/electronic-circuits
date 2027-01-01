@@ -11,7 +11,9 @@ enum ElementType {
   vccs('VCCS', ControlKind.voltage),
   ccvs('CCVS', ControlKind.current),
   cccs('CCCS', ControlKind.current),
-  opamp('OPAMP', ControlKind.none);
+  opamp('OPAMP', ControlKind.none),
+  c('C', ControlKind.none),
+  l('L', ControlKind.none);
 
   const ElementType(this.jsonName, this.controlKind);
 
@@ -39,10 +41,36 @@ double validateElementValue(ElementType type, double value, String id) {
   if (type == ElementType.opamp && finite != 0.0) {
     throw FormatException('Field "value" must be 0 for OPAMP element "$id".');
   }
-  if (type == ElementType.r && finite <= 0.0) {
-    throw FormatException('Field "value" must be > 0 for resistor "$id".');
+  if ((type == ElementType.r || type == ElementType.c || type == ElementType.l) &&
+      finite <= 0.0) {
+    throw FormatException(
+      'Field "value" must be > 0 for ${type.jsonName} element "$id".',
+    );
   }
   return finite;
+}
+
+AcSource? validateElementAc(
+  ElementType type,
+  AcSource? ac,
+  double value,
+  String id,
+) {
+  if (ac == null) {
+    return null;
+  }
+  if (type != ElementType.v && type != ElementType.i) {
+    throw FormatException(
+      'Field "ac" is only allowed for V and I elements (got "${type.jsonName}" '
+      'for "$id").',
+    );
+  }
+  if (value != 0.0) {
+    throw FormatException(
+      'Element "$id" cannot specify both "value" and "ac".',
+    );
+  }
+  return ac;
 }
 
 Control? validateElementControl(ElementType type, Control? control, String id) {
@@ -191,6 +219,7 @@ class Element {
     required List<String> nodes,
     required double value,
     Control? control,
+    AcSource? ac,
   }) : this._(
           id: validateId(id, 'id'),
           type: type,
@@ -205,6 +234,12 @@ class Element {
             control,
             validateId(id, 'id'),
           ),
+          ac: validateElementAc(
+            type,
+            ac,
+            validateFiniteDouble(value, 'value'),
+            validateId(id, 'id'),
+          ),
         );
 
   Element._({
@@ -213,6 +248,7 @@ class Element {
     required List<String> nodes,
     required this.value,
     required this.control,
+    this.ac,
   }) : nodes = List<String>.unmodifiable(_validateNodes(type, nodes));
 
   factory Element.fromJson(Object? json) {
@@ -230,11 +266,26 @@ class Element {
     final nodes = [
       for (final rawNode in rawNodes) requireNonEmptyString(rawNode, 'nodes'),
     ];
+    final hasAc = map.containsKey('ac') && map['ac'] != null;
+    final hasValue = map.containsKey('value') && map['value'] != null;
+    final AcSource? ac = hasAc ? AcSource.fromJson(map['ac']) : null;
     final double value;
     if (type == ElementType.opamp) {
-      if (map.containsKey('value') && map['value'] != null) {
+      if (hasAc) {
+        throw FormatException(
+          'Field "ac" is not allowed for OPAMP element "$id".',
+        );
+      }
+      if (hasValue) {
         throw FormatException(
           'Field "value" is not allowed for OPAMP element "$id".',
+        );
+      }
+      value = 0.0;
+    } else if (hasAc) {
+      if (hasValue) {
+        throw FormatException(
+          'Element "$id" cannot specify both "value" and "ac".',
         );
       }
       value = 0.0;
@@ -249,6 +300,7 @@ class Element {
       nodes: nodes,
       value: value,
       control: control,
+      ac: ac,
     );
   }
 
@@ -257,13 +309,15 @@ class Element {
   final List<String> nodes;
   final double value;
   final Control? control;
+  final AcSource? ac;
 
   Map<String, Object?> toJson() {
     final json = <String, Object?>{
       'id': id,
       'type': type.toJson(),
       'nodes': List<String>.from(nodes),
-      if (type != ElementType.opamp) 'value': value,
+      if (type != ElementType.opamp && ac == null) 'value': value,
+      if (ac != null) 'ac': ac!.toJson(),
     };
     if (control != null) {
       json['control'] = control!.toJson();
@@ -294,17 +348,18 @@ class Element {
         other.type == type &&
         listEquals(other.nodes, nodes) &&
         other.value == value &&
-        other.control == control;
+        other.control == control &&
+        other.ac == ac;
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, type, Object.hashAll(nodes), value, control);
+      Object.hash(id, type, Object.hashAll(nodes), value, control, ac);
 
   @override
   String toString() =>
       'Element(id: $id, type: ${type.jsonName}, nodes: $nodes, '
-      'value: $value, control: $control)';
+      'value: $value, control: $control, ac: $ac)';
 }
 
 /// Package-internal constructor for solver-synthesized elements such as
@@ -315,14 +370,17 @@ Element internalElement({
   required List<String> nodes,
   required double value,
   Control? control,
+  AcSource? ac,
 }) {
   final validId = requireNonEmptyString(id, 'id');
+  final validValue = validateElementValue(type, value, validId);
   return Element._(
     id: validId,
     type: type,
     nodes: nodes,
-    value: validateElementValue(type, value, validId),
+    value: validValue,
     control: validateElementControl(type, control, validId),
+    ac: validateElementAc(type, ac, validValue, validId),
   );
 }
 
@@ -352,25 +410,57 @@ class Netlist {
     required String ground,
     required List<Element> elements,
     List<NetlistQuery> queries = const [],
-  })  : version = validateVersion(version),
+    this.acFrequency,
+  })  : version = _computeNetlistVersion(version, elements, acFrequency),
         ground = requireNonEmptyString(ground, 'ground'),
         elements = List<Element>.unmodifiable(
           _validateElementsAndQueries(elements, ground, queries),
         ),
         queries = List<NetlistQuery>.unmodifiable(queries);
 
+  static int _computeNetlistVersion(
+    int version,
+    List<Element> elements,
+    AcFrequency? acFrequency,
+  ) {
+    validateVersion(version);
+    final hasAc = acFrequency != null || elements.any((e) => e.ac != null);
+    return effectiveVersion(hasAc: hasAc);
+  }
+
   factory Netlist.fromJson(Object? json) {
     final map = requireMap(json, 'netlist');
     final version = requireInputVersion(requireField(map, 'version'));
     final ground = requireNonEmptyString(requireField(map, 'ground'), 'ground');
     final rawElements = requireList(requireField(map, 'elements'), 'elements');
+    if (version == 1) {
+      if (map.containsKey('acFrequency') && map['acFrequency'] != null) {
+        throw FormatException(
+          'Field "acFrequency" is not allowed in version 1 netlists.',
+        );
+      }
+      for (final rawEl in rawElements) {
+        final elMap = requireMap(rawEl, 'element');
+        if (elMap.containsKey('ac') && elMap['ac'] != null) {
+          throw FormatException(
+            'Field "ac" is not allowed in version 1 netlists.',
+          );
+        }
+      }
+    }
     final elements = rawElements.map(Element.fromJson).toList();
+    final acFrequency = map['acFrequency'] == null
+        ? null
+        : AcFrequency.fromJson(map['acFrequency']);
     final queries = version == 1 ? const <NetlistQuery>[] : _parseQueries(map);
     return Netlist(
-      version: supportedVersion,
+      version: effectiveVersion(
+        hasAc: acFrequency != null || elements.any((e) => e.ac != null),
+      ),
       ground: ground,
       elements: elements,
       queries: queries,
+      acFrequency: acFrequency,
     );
   }
 
@@ -378,10 +468,12 @@ class Netlist {
   final String ground;
   final List<Element> elements;
   final List<NetlistQuery> queries;
+  final AcFrequency? acFrequency;
 
   Map<String, Object?> toJson() => {
         'version': version,
         'ground': ground,
+        if (acFrequency != null) 'acFrequency': acFrequency!.toJson(),
         'elements': elements.map((element) => element.toJson()).toList(),
         'queries': queries.map((query) => query.toJson()).toList(),
       };
@@ -463,6 +555,7 @@ class Netlist {
     return other is Netlist &&
         other.version == version &&
         other.ground == ground &&
+        other.acFrequency == acFrequency &&
         listEquals(other.elements, elements) &&
         listEquals(other.queries, queries);
   }
@@ -471,11 +564,12 @@ class Netlist {
   int get hashCode => Object.hash(
         version,
         ground,
+        acFrequency,
         Object.hashAll(elements),
         Object.hashAll(queries),
       );
 
   @override
   String toString() => 'Netlist(version: $version, ground: $ground, '
-      'elements: $elements, queries: $queries)';
+      'acFrequency: $acFrequency, elements: $elements, queries: $queries)';
 }

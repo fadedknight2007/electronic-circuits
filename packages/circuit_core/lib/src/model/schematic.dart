@@ -16,6 +16,8 @@ const Map<PartType, List<String>> partPinNames = {
   PartType.cccs: ['a', 'b'],
   PartType.gnd: ['g'],
   PartType.opamp: ['inp', 'inn', 'out'],
+  PartType.c: ['a', 'b'],
+  PartType.l: ['a', 'b'],
 };
 
 enum PartType {
@@ -27,7 +29,9 @@ enum PartType {
   ccvs('CCVS', ControlKind.current),
   cccs('CCCS', ControlKind.current),
   gnd('GND', ControlKind.none),
-  opamp('OPAMP', ControlKind.none);
+  opamp('OPAMP', ControlKind.none),
+  c('C', ControlKind.none),
+  l('L', ControlKind.none);
 
   const PartType(this.jsonName, this.controlKind);
 
@@ -70,6 +74,10 @@ enum PartType {
         return ElementType.cccs;
       case PartType.opamp:
         return ElementType.opamp;
+      case PartType.c:
+        return ElementType.c;
+      case PartType.l:
+        return ElementType.l;
       case PartType.gnd:
         throw StateError('PartType.gnd does not map to a netlist ElementType.');
     }
@@ -245,10 +253,36 @@ double? _validatePartValue(PartType type, double? value, String id) {
     return null;
   }
   final finite = validateFiniteDouble(value, 'value');
-  if (type == PartType.r && finite <= 0.0) {
-    throw FormatException('Field "value" must be > 0 for resistor "$id".');
+  if ((type == PartType.r || type == PartType.c || type == PartType.l) &&
+      finite <= 0.0) {
+    throw FormatException(
+      'Field "value" must be > 0 for ${type.jsonName} part "$id".',
+    );
   }
   return finite;
+}
+
+AcSource? _validatePartAc(
+  PartType type,
+  AcSource? ac,
+  double? value,
+  String id,
+) {
+  if (ac == null) {
+    return null;
+  }
+  if (type != PartType.v && type != PartType.i) {
+    throw FormatException(
+      'Field "ac" is only allowed for V and I parts (got "${type.jsonName}" '
+      'for "$id").',
+    );
+  }
+  if (value != null) {
+    throw FormatException(
+      'Part "$id" cannot specify both "value" and "ac".',
+    );
+  }
+  return ac;
 }
 
 SchematicControl? _validatePartControl(
@@ -305,6 +339,7 @@ class SchematicPart {
     required List<GridPoint> pins,
     double? value,
     SchematicControl? control,
+    AcSource? ac,
     double confidence = 1.0,
   })  : id = validateId(id, 'id'),
         pins = List<GridPoint>.unmodifiable(_validatePins(type, pins)),
@@ -316,6 +351,12 @@ class SchematicPart {
         control = _validatePartControl(
           type,
           control,
+          validateId(id, 'id'),
+        ),
+        ac = _validatePartAc(
+          type,
+          ac,
+          value,
           validateId(id, 'id'),
         ),
         confidence = _validateConfidence(confidence);
@@ -334,15 +375,30 @@ class SchematicPart {
       );
     }
     final pins = rawPins.map((pin) => _parsePoint(pin, 'pins')).toList();
+    final hasAc = map.containsKey('ac') && map['ac'] != null;
+    final hasValue = map.containsKey('value') && map['value'] != null;
+    final AcSource? ac = hasAc ? AcSource.fromJson(map['ac']) : null;
     final double? value;
     if (!type.hasValue) {
-      if (map.containsKey('value') && map['value'] != null) {
+      if (hasAc) {
+        throw FormatException(
+          'Field "ac" is not allowed for ${type.jsonName} part "$id".',
+        );
+      }
+      if (hasValue) {
         throw FormatException(
           'Field "value" is not allowed for ${type.jsonName} part "$id".',
         );
       }
       value = null;
-    } else if (!map.containsKey('value') || map['value'] == null) {
+    } else if (hasAc) {
+      if (hasValue) {
+        throw FormatException(
+          'Part "$id" cannot specify both "value" and "ac".',
+        );
+      }
+      value = null;
+    } else if (!hasValue) {
       value = null;
     } else {
       value = requireFiniteDouble(map['value'], 'value');
@@ -359,6 +415,7 @@ class SchematicPart {
       pins: pins,
       value: value,
       control: control,
+      ac: ac,
       confidence: confidence,
     );
   }
@@ -368,7 +425,11 @@ class SchematicPart {
   final List<GridPoint> pins;
   final double? value;
   final SchematicControl? control;
+  final AcSource? ac;
   final double confidence;
+
+  /// Single source of truth for whether a part is missing its required value.
+  bool get isMissingValue => type.hasValue && value == null && ac == null;
 
   Map<String, Object?> toJson() {
     final json = <String, Object?>{
@@ -376,6 +437,7 @@ class SchematicPart {
       'type': type.toJson(),
       'pins': pins.map((pin) => pin.toJson()).toList(),
       if (value != null) 'value': value,
+      if (ac != null) 'ac': ac!.toJson(),
       'confidence': confidence,
     };
     if (control != null) {
@@ -407,17 +469,25 @@ class SchematicPart {
         listEquals(other.pins, pins) &&
         other.value == value &&
         other.control == control &&
+        other.ac == ac &&
         other.confidence == confidence;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, type, Object.hashAll(pins), value, control, confidence);
+  int get hashCode => Object.hash(
+        id,
+        type,
+        Object.hashAll(pins),
+        value,
+        control,
+        ac,
+        confidence,
+      );
 
   @override
   String toString() =>
       'SchematicPart(id: $id, type: ${type.jsonName}, pins: $pins, '
-      'value: $value, control: $control, confidence: $confidence)';
+      'value: $value, control: $control, ac: $ac, confidence: $confidence)';
 }
 
 void _validatePinRef(
@@ -457,7 +527,8 @@ class Schematic {
     required List<SchematicPart> parts,
     required List<List<GridPoint>> wires,
     List<SchematicQuery> queries = const [],
-  })  : version = validateVersion(version),
+    this.acFrequency,
+  })  : version = _computeSchematicVersion(version, parts, acFrequency),
         parts = List<SchematicPart>.unmodifiable(
           _validatePartsAndQueries(parts, queries),
         ),
@@ -465,6 +536,16 @@ class Schematic {
           wires.map((wire) => List<GridPoint>.unmodifiable(wire)),
         ),
         queries = List<SchematicQuery>.unmodifiable(queries);
+
+  static int _computeSchematicVersion(
+    int version,
+    List<SchematicPart> parts,
+    AcFrequency? acFrequency,
+  ) {
+    validateVersion(version);
+    final hasAc = acFrequency != null || parts.any((p) => p.ac != null);
+    return effectiveVersion(hasAc: hasAc);
+  }
 
   factory Schematic.fromJson(Object? json) {
     final map = requireMap(json, 'schematic');
@@ -479,16 +560,35 @@ class Schematic {
     }).toList();
 
     if (version == 1) {
+      if (map.containsKey('acFrequency') && map['acFrequency'] != null) {
+        throw FormatException(
+          'Field "acFrequency" is not allowed in version 1 schematics.',
+        );
+      }
+      for (final rawPart in rawParts) {
+        final partMap = requireMap(rawPart, 'part');
+        if (partMap.containsKey('ac') && partMap['ac'] != null) {
+          throw FormatException(
+            'Field "ac" is not allowed in version 1 schematics.',
+          );
+        }
+      }
       return _migrateSchematicV1(rawParts, wires);
     }
 
     final parts = rawParts.map(SchematicPart.fromJson).toList();
+    final acFrequency = map['acFrequency'] == null
+        ? null
+        : AcFrequency.fromJson(map['acFrequency']);
     final queries = _parseSchematicQueries(map);
     return Schematic(
-      version: supportedVersion,
+      version: effectiveVersion(
+        hasAc: acFrequency != null || parts.any((p) => p.ac != null),
+      ),
       parts: parts,
       wires: wires,
       queries: queries,
+      acFrequency: acFrequency,
     );
   }
 
@@ -496,11 +596,12 @@ class Schematic {
   final List<SchematicPart> parts;
   final List<List<GridPoint>> wires;
   final List<SchematicQuery> queries;
+  final AcFrequency? acFrequency;
 
-  /// IDs of value-bearing parts whose value is `null`, in part order.
+  /// IDs of value-bearing parts missing both `value` and `ac`, in part order.
   List<String> get missingValueIds => [
         for (final part in parts)
-          if (part.type.hasValue && part.value == null) part.id,
+          if (part.isMissingValue) part.id,
       ];
 
   /// IDs of dependent sources whose control is `null`, in part order.
@@ -512,6 +613,7 @@ class Schematic {
 
   Map<String, Object?> toJson() => {
         'version': version,
+        if (acFrequency != null) 'acFrequency': acFrequency!.toJson(),
         'parts': parts.map((part) => part.toJson()).toList(),
         'wires': wires
             .map((wire) => wire.map((point) => point.toJson()).toList())
@@ -603,6 +705,7 @@ class Schematic {
     }
     if (other is! Schematic ||
         other.version != version ||
+        other.acFrequency != acFrequency ||
         !listEquals(other.parts, parts) ||
         other.wires.length != wires.length ||
         !listEquals(other.queries, queries)) {
@@ -619,14 +722,15 @@ class Schematic {
   @override
   int get hashCode => Object.hash(
         version,
+        acFrequency,
         Object.hashAll(parts),
         Object.hashAll(wires.map(Object.hashAll)),
         Object.hashAll(queries),
       );
 
   @override
-  String toString() => 'Schematic(version: $version, parts: $parts, '
-      'wires: $wires, queries: $queries)';
+  String toString() => 'Schematic(version: $version, acFrequency: $acFrequency, '
+      'parts: $parts, wires: $wires, queries: $queries)';
 }
 
 class _V1PartDraft {

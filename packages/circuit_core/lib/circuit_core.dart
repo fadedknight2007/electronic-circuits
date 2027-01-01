@@ -1,5 +1,7 @@
 export 'src/explain/explain.dart';
 export 'src/explain/models.dart';
+export 'src/model/json_helpers.dart'
+    show AcFrequency, AcFrequencyUnit, AcSource, acVersion, supportedVersion;
 export 'src/model/netlist.dart' hide internalElement;
 export 'src/model/query.dart';
 export 'src/model/schematic.dart';

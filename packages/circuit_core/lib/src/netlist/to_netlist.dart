@@ -104,8 +104,11 @@ ConversionResult toNetlist(Schematic schematic) {
         id: part.id,
         type: part.type.toElementType(),
         nodes: nodes,
-        value: part.type.hasValue ? part.value! : 0.0,
+        value: part.ac != null
+            ? 0.0
+            : (part.type.hasValue ? part.value! : 0.0),
         control: control,
+        ac: part.ac,
       ),
     );
   }
@@ -138,6 +141,7 @@ ConversionResult toNetlist(Schematic schematic) {
       ground: groundName,
       elements: elements,
       queries: queries,
+      acFrequency: schematic.acFrequency,
     ),
     nodeOfPoint: nodeOfPoint,
   );
