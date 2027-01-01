@@ -1117,61 +1117,64 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
                         _clearProbe();
                       }
                     },
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTapUp: (details) {
-                        final scenePos = _transformController.toScene(
-                          details.localPosition,
-                        );
-                        _handleTap(
-                          TapUpDetails(
-                            kind: details.kind,
-                            globalPosition: details.globalPosition,
-                            localPosition: scenePos,
+                    child: Semantics(
+                      label: 'طرحواره مدار',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTapUp: (details) {
+                          final scenePos = _transformController.toScene(
+                            details.localPosition,
+                          );
+                          _handleTap(
+                            TapUpDetails(
+                              kind: details.kind,
+                              globalPosition: details.globalPosition,
+                              localPosition: scenePos,
+                            ),
+                            geometry,
+                          );
+                        },
+                        onLongPressStart: _canProbe
+                            ? (details) => _updateProbeAt(
+                                _transformController.toScene(
+                                  details.localPosition,
+                                ),
+                                geometry,
+                                kind: PointerDeviceKind.touch,
+                              )
+                            : null,
+                        onLongPressMoveUpdate: _canProbe
+                            ? (details) => _updateProbeAt(
+                                _transformController.toScene(
+                                  details.localPosition,
+                                ),
+                                geometry,
+                                kind: PointerDeviceKind.touch,
+                              )
+                            : null,
+                        onLongPressEnd: _canProbe
+                            ? (_) {
+                                _probeHideTimer?.cancel();
+                                _probeHideTimer = Timer(
+                                  const Duration(seconds: 2),
+                                  () {
+                                    if (mounted) {
+                                      setState(() => _probe = null);
+                                    }
+                                  },
+                                );
+                              }
+                            : null,
+                        child: InteractiveViewer(
+                          transformationController: _transformController,
+                          constrained: false,
+                          boundaryMargin: const EdgeInsets.all(double.infinity),
+                          minScale: math.min(0.05, fitScale * 0.5),
+                          maxScale: 3.5,
+                          child: SizedBox(
+                            width: hasViewport ? viewportSize.width : 1,
+                            height: hasViewport ? viewportSize.height : 1,
                           ),
-                          geometry,
-                        );
-                      },
-                      onLongPressStart: _canProbe
-                          ? (details) => _updateProbeAt(
-                              _transformController.toScene(
-                                details.localPosition,
-                              ),
-                              geometry,
-                              kind: PointerDeviceKind.touch,
-                            )
-                          : null,
-                      onLongPressMoveUpdate: _canProbe
-                          ? (details) => _updateProbeAt(
-                              _transformController.toScene(
-                                details.localPosition,
-                              ),
-                              geometry,
-                              kind: PointerDeviceKind.touch,
-                            )
-                          : null,
-                      onLongPressEnd: _canProbe
-                          ? (_) {
-                              _probeHideTimer?.cancel();
-                              _probeHideTimer = Timer(
-                                const Duration(seconds: 2),
-                                () {
-                                  if (mounted) {
-                                    setState(() => _probe = null);
-                                  }
-                                },
-                              );
-                            }
-                          : null,
-                      child: InteractiveViewer(
-                        transformationController: _transformController,
-                        constrained: false,
-                        boundaryMargin: const EdgeInsets.all(double.infinity),
-                        minScale: math.min(0.05, fitScale * 0.5),
-                        maxScale: 3.5,
-                        child: SizedBox(
-                          width: hasViewport ? viewportSize.width : 1,
-                          height: hasViewport ? viewportSize.height : 1,
                         ),
                       ),
                     ),
