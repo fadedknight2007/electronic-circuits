@@ -192,73 +192,86 @@ class _AcFrequencyDialogState extends State<_AcFrequencyDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: TextField(
-                        key: const Key('ac_frequency_field'),
-                        controller: _controller,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            kAllowedNumericInputPattern,
-                          ),
-                        ],
-                        style: engineeringTextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.emphasis,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'فرکانس',
-                          errorText: _errorText,
-                          isDense: true,
-                        ),
-                        onChanged: (_) => setState(() => _errorText = null),
-                        onSubmitted: (_) => _save(),
+              LayoutBuilder(
+                builder: (context, fieldConstraints) {
+                  final textField = Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: TextField(
+                      key: const Key('ac_frequency_field'),
+                      controller: _controller,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    flex: 2,
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: DropdownButtonFormField<_DisplayFreqUnit>(
-                        key: ValueKey('freq_unit_${_unit.name}'),
-                        initialValue: _unit,
-                        decoration: const InputDecoration(
-                          labelText: 'واحد',
-                          isDense: true,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          kAllowedNumericInputPattern,
                         ),
-                        items: [
-                          for (final u in _DisplayFreqUnit.values)
-                            DropdownMenuItem(
-                              value: u,
-                              child: Text(
-                                u.label,
-                                style: engineeringTextStyle(fontSize: 13),
-                              ),
+                      ],
+                      style: engineeringTextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.emphasis,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'فرکانس',
+                        errorText: _errorText,
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setState(() => _errorText = null),
+                      onSubmitted: (_) => _save(),
+                    ),
+                  );
+                  final unitField = Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: DropdownButtonFormField<_DisplayFreqUnit>(
+                      key: ValueKey('freq_unit_${_unit.name}'),
+                      initialValue: _unit,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'واحد',
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final u in _DisplayFreqUnit.values)
+                          DropdownMenuItem(
+                            value: u,
+                            child: Text(
+                              u.label,
+                              overflow: TextOverflow.ellipsis,
+                              style: engineeringTextStyle(fontSize: 13),
                             ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _unit = val;
-                              _errorText = null;
-                            });
-                          }
-                        },
-                      ),
+                          ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() {
+                            _unit = val;
+                            _errorText = null;
+                          });
+                        }
+                      },
                     ),
-                  ),
-                ],
+                  );
+                  if (fieldConstraints.maxWidth < 260) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        textField,
+                        const SizedBox(height: AppSpacing.sm),
+                        unitField,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: textField),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(flex: 2, child: unitField),
+                    ],
+                  );
+                },
               ),
               if (secondaryText != null) ...[
                 const SizedBox(height: AppSpacing.sm),
