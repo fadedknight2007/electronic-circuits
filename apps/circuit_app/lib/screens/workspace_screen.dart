@@ -10,6 +10,7 @@ import '../utils/equation_formatter.dart';
 import '../utils/multimeter.dart';
 import '../utils/typography.dart';
 import '../utils/wire_currents.dart';
+import '../widgets/ac_frequency_dialog.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/ask_panel.dart';
 import '../widgets/circuit_library_sheet.dart';
@@ -448,10 +449,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _handleTwoPinPartPlaced(PartType type, GridPoint start, GridPoint end) {
     try {
+      final AcSource? ac;
+      if (_activeTool == EditorTool.acVoltage) {
+        ac = AcSource(amplitude: 10.0, phaseDeg: 0.0);
+      } else if (_activeTool == EditorTool.acCurrent) {
+        ac = AcSource(amplitude: 1.0, phaseDeg: 0.0);
+      } else {
+        ac = null;
+      }
       final res = SchematicEditor.addPart(
         _schematic,
         type: type,
         pins: [start, end],
+        ac: ac,
       );
       final cut = SchematicEditor.cutWiresUnderPart(res.schematic, res.part.id);
       _applySchematic(cut.schematic);
@@ -622,7 +632,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!mounted || action == null) return;
     switch (action) {
       case UpdatePartAction(:final part):
-        _applySchematic(SchematicEditor.updatePart(_schematic, part));
+        var next = SchematicEditor.updatePart(_schematic, part);
+        if (part.ac != null && next.acFrequency == null) {
+          next = SchematicEditor.setAcFrequency(
+            next,
+            AcFrequency(value: 50.0, unit: AcFrequencyUnit.hz),
+          );
+        }
+        _applySchematic(next);
       case DeletePartAction(:final partId):
         _deletePart(partId);
       case SwapPinsAction(:final partId):
@@ -904,6 +921,67 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
       onDelete: (index) =>
           _applySchematic(SchematicEditor.removeQueryAt(_schematic, index)),
+    );
+  }
+
+  Future<void> _openFrequencyDialog() async {
+    final hasAcSources = _schematic.parts.any((p) => p.ac != null);
+    final res = await showAcFrequencyDialog(
+      context,
+      current: _schematic.acFrequency,
+      hasAcSources: hasAcSources,
+    );
+    if (!mounted || res.cancelled) return;
+    _applySchematic(SchematicEditor.setAcFrequency(_schematic, res.frequency));
+  }
+
+  Widget? _buildFrequencyChip() {
+    final hasAcSources = _schematic.parts.any((p) => p.ac != null);
+    final freq = _schematic.acFrequency;
+    if (!hasAcSources && freq == null) {
+      return null;
+    }
+    final tokens = AppTokens.of(context);
+    final isMissing = hasAcSources && freq == null;
+    final label = freq != null ? formatAcFrequency(freq) : 'تنظیم فرکانس AC';
+    final fg = isMissing ? tokens.warning : tokens.emphasis;
+    final bg = isMissing ? tokens.warningContainer : tokens.surface;
+    final border = isMissing
+        ? tokens.warning.withValues(alpha: 0.45)
+        : tokens.outline;
+
+    return Material(
+      color: bg,
+      shape: StadiumBorder(side: BorderSide(color: border, width: 1)),
+      child: InkWell(
+        key: const Key('ac_frequency_chip'),
+        customBorder: const StadiumBorder(),
+        onTap: _openFrequencyDialog,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.graphic_eq_rounded, size: 17, color: fg),
+              const SizedBox(width: 6),
+              Directionality(
+                textDirection: isMissing
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                child: Text(
+                  label,
+                  style: engineeringTextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1477,17 +1555,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ViewTogglesCapsule(
-                showNodeBadges: _showNodeBadges,
-                showReferenceArrows: _showReferenceArrows,
-                showSmartProbe: _showSmartProbe,
-                onToggleNodeBadges: () =>
-                    setState(() => _showNodeBadges = !_showNodeBadges),
-                onToggleReferenceArrows: () => setState(
-                  () => _showReferenceArrows = !_showReferenceArrows,
-                ),
-                onToggleSmartProbe: () =>
-                    setState(() => _showSmartProbe = !_showSmartProbe),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ViewTogglesCapsule(
+                    showNodeBadges: _showNodeBadges,
+                    showReferenceArrows: _showReferenceArrows,
+                    showSmartProbe: _showSmartProbe,
+                    onToggleNodeBadges: () =>
+                        setState(() => _showNodeBadges = !_showNodeBadges),
+                    onToggleReferenceArrows: () => setState(
+                      () => _showReferenceArrows = !_showReferenceArrows,
+                    ),
+                    onToggleSmartProbe: () =>
+                        setState(() => _showSmartProbe = !_showSmartProbe),
+                  ),
+                  ?_buildFrequencyChip(),
+                ],
               ),
               if (!_analysis.isValid) ...[
                 const SizedBox(height: AppSpacing.sm),
@@ -1617,17 +1703,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ViewTogglesCapsule(
-                showNodeBadges: _showNodeBadges,
-                showReferenceArrows: _showReferenceArrows,
-                showSmartProbe: _showSmartProbe,
-                onToggleNodeBadges: () =>
-                    setState(() => _showNodeBadges = !_showNodeBadges),
-                onToggleReferenceArrows: () => setState(
-                  () => _showReferenceArrows = !_showReferenceArrows,
-                ),
-                onToggleSmartProbe: () =>
-                    setState(() => _showSmartProbe = !_showSmartProbe),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ViewTogglesCapsule(
+                    showNodeBadges: _showNodeBadges,
+                    showReferenceArrows: _showReferenceArrows,
+                    showSmartProbe: _showSmartProbe,
+                    onToggleNodeBadges: () =>
+                        setState(() => _showNodeBadges = !_showNodeBadges),
+                    onToggleReferenceArrows: () => setState(
+                      () => _showReferenceArrows = !_showReferenceArrows,
+                    ),
+                    onToggleSmartProbe: () =>
+                        setState(() => _showSmartProbe = !_showSmartProbe),
+                  ),
+                  ?_buildFrequencyChip(),
+                ],
               ),
               if (!_analysis.isValid) ...[
                 const SizedBox(height: AppSpacing.sm),

@@ -125,15 +125,20 @@ class _PartInspectorBody extends StatefulWidget {
 
 class _PartInspectorBodyState extends State<_PartInspectorBody> {
   late final TextEditingController _valueController;
+  late final TextEditingController _acPhaseController;
   late final String _initialText;
   late final UnitOption _initialUnit;
 
+  late bool _isAcMode;
   late ControlKind _selectedControlKind;
   late UnitOption _selectedUnit;
   PinRef? _selectedPlusRef;
   PinRef? _selectedMinusRef;
   String? _selectedCurrentRef;
   String? _errorText;
+
+  bool get _isIndependentSource =>
+      widget.part.type == PartType.v || widget.part.type == PartType.i;
 
   bool get _isDependentSource =>
       widget.part.type.controlKind != ControlKind.none;
@@ -146,17 +151,22 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
   void initState() {
     super.initState();
     final part = widget.part;
+    _isAcMode = part.ac != null;
     _selectedControlKind = part.type.controlKind;
-    _initialUnit = pickInitialUnit(part.type, part.value);
+    final seedValue = part.ac != null ? part.ac!.amplitude : part.value;
+    _initialUnit = pickInitialUnit(part.type, seedValue);
     _selectedUnit = _initialUnit;
 
-    if (part.value != null && part.type != PartType.gnd) {
-      final shown = part.value! / _initialUnit.factorToBase;
+    if (seedValue != null && part.type != PartType.gnd) {
+      final shown = seedValue / _initialUnit.factorToBase;
       _initialText = formatEditableNumber(shown);
     } else {
       _initialText = '';
     }
     _valueController = TextEditingController(text: _initialText);
+    _acPhaseController = TextEditingController(
+      text: part.ac != null ? formatEditableNumber(part.ac!.phaseDeg) : '0',
+    );
 
     final vCtrl = part.control?.voltage;
     if (vCtrl != null && vCtrl.length == 2) {
@@ -169,6 +179,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
   @override
   void dispose() {
     _valueController.dispose();
+    _acPhaseController.dispose();
     super.dispose();
   }
 
@@ -268,10 +279,55 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
         _selectedUnit.factorToBase == _initialUnit.factorToBase;
     final typeUnchanged = effectiveType == part.type;
 
+    if (_isIndependentSource && _isAcMode) {
+      final parsedAmp = parseNumericInput(
+        _valueController.text,
+        mustBePositive: false,
+      );
+      if (parsedAmp.error != null || parsedAmp.isEmpty || parsedAmp.value == null) {
+        setState(
+          () => _errorText = parsedAmp.error ?? 'دامنه پیک AC را وارد کنید.',
+        );
+        return;
+      }
+      final amp = roundToSignificantDigits(
+        parsedAmp.value! * _selectedUnit.factorToBase,
+        15,
+      );
+      if (amp < 0.0 || !amp.isFinite) {
+        setState(() => _errorText = 'دامنه پیک AC باید نامنفی باشد.');
+        return;
+      }
+      final parsedPhase = parseNumericInput(
+        _acPhaseController.text,
+        mustBePositive: false,
+      );
+      if (parsedPhase.error != null ||
+          parsedPhase.isEmpty ||
+          parsedPhase.value == null) {
+        setState(
+          () => _errorText = parsedPhase.error ?? 'فاز را بر حسب درجه وارد کنید.',
+        );
+        return;
+      }
+      try {
+        final updated = SchematicPart(
+          id: part.id,
+          type: effectiveType,
+          pins: part.pins,
+          value: null,
+          ac: AcSource(amplitude: amp, phaseDeg: parsedPhase.value!),
+          confidence: part.confidence,
+        );
+        Navigator.of(context).pop(UpdatePartAction(updated));
+      } on FormatException catch (e) {
+        setState(() => _errorText = e.message);
+      }
+      return;
+    }
+
     double? resolvedValue;
-    if (part.ac != null) {
-      resolvedValue = null;
-    } else if (textUnchanged && unitUnchanged && typeUnchanged) {
+    if (!_isAcMode && part.ac == null && textUnchanged && unitUnchanged && typeUnchanged) {
       // Preserve the exact original double bit-for-bit when neither text nor
       // unit (nor type) was changed.
       resolvedValue = part.value;
@@ -330,7 +386,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
         pins: part.pins,
         value: resolvedValue,
         control: control,
-        ac: part.ac,
+        ac: null,
         confidence: part.confidence,
       );
       Navigator.of(context).pop(UpdatePartAction(updated));
@@ -559,6 +615,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
 
     final unitOptions = unitOptionsForPartType(effectiveType);
     final presets = quickPresetsForPartType(effectiveType);
+    final siPresets = siPresetsForPartType(effectiveType);
     final currentShown = _currentShownValue();
     final pinOptions = _allPinOptions();
     final existingRefIsOpamp = widget.schematic.parts.any(
@@ -593,8 +650,71 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_isIndependentSource) ...[
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        label: Text('DC (مستقیم)'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        label: Text('AC (سینوسی)'),
+                      ),
+                    ],
+                    selected: {_isAcMode},
+                    onSelectionChanged: (sel) {
+                      final nextAc = sel.first;
+                      if (nextAc == _isAcMode) return;
+                      setState(() {
+                        _isAcMode = nextAc;
+                        _errorText = null;
+                        if (nextAc) {
+                          final parsed = parseNumericInput(
+                            _valueController.text,
+                            mustBePositive: false,
+                          );
+                          final seedAbs =
+                              (parsed.value != null && parsed.error == null)
+                                  ? (parsed.value! * _selectedUnit.factorToBase)
+                                      .abs()
+                                  : (effectiveType == PartType.v ? 10.0 : 1.0);
+                          final unit = pickInitialUnit(effectiveType, seedAbs);
+                          _selectedUnit = unit;
+                          _valueController.text = formatEditableNumber(
+                            seedAbs / unit.factorToBase,
+                          );
+                          if (_acPhaseController.text.trim().isEmpty) {
+                            _acPhaseController.text = '0';
+                          }
+                        } else {
+                          final parsed = parseNumericInput(
+                            _valueController.text,
+                            mustBePositive: false,
+                          );
+                          if (parsed.value == null || parsed.error != null) {
+                            final fallback =
+                                effectiveType == PartType.v ? 5.0 : 0.005;
+                            final unit = pickInitialUnit(
+                              effectiveType,
+                              fallback,
+                            );
+                            _selectedUnit = unit;
+                            _valueController.text = formatEditableNumber(
+                              fallback / unit.factorToBase,
+                            );
+                          }
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
                 Text(
-                  'مقدار',
+                  _isIndependentSource && _isAcMode
+                      ? 'دامنه پیک (Amplitude)'
+                      : 'مقدار',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -609,9 +729,10 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                       child: Directionality(
                         textDirection: TextDirection.ltr,
                         child: TextField(
-                          key: const Key('inspector_value_field'),
+                          key: _isIndependentSource && _isAcMode
+                              ? const Key('inspector_ac_amplitude_field')
+                              : const Key('inspector_value_field'),
                           controller: _valueController,
-                          enabled: part.ac == null,
                           textAlign: TextAlign.center,
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
@@ -650,7 +771,10 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                         ),
                       ),
                     ),
-                    if (effectiveType != PartType.r) ...[
+                    if (effectiveType != PartType.r &&
+                        effectiveType != PartType.c &&
+                        effectiveType != PartType.l &&
+                        !(_isIndependentSource && _isAcMode)) ...[
                       const SizedBox(width: AppSpacing.sm),
                       Material(
                         color: tokens.surfaceAlt,
@@ -702,7 +826,49 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                     ),
                   ),
                 ],
-                if (presets.isNotEmpty) ...[
+                if (siPresets.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'مقادیر سریع',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final preset in siPresets)
+                          _PresetPillChip(
+                            label: preset.label,
+                            selected:
+                                currentShown != null &&
+                                _selectedUnit.label == preset.unitLabel &&
+                                (currentShown -
+                                            (preset.siValue /
+                                                _selectedUnit.factorToBase))
+                                        .abs() <
+                                    1e-9,
+                            onTap: () => setState(() {
+                              final matchingUnit = unitOptions.firstWhere(
+                                (u) => u.label == preset.unitLabel,
+                                orElse: () => _selectedUnit,
+                              );
+                              _selectedUnit = matchingUnit;
+                              _valueController.text = preset.displayNumber;
+                              _errorText = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                ] else if (presets.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'مقادیر سریع',
@@ -730,6 +896,83 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                           ),
                       ],
                     ),
+                  ),
+                ],
+                if (_isIndependentSource && _isAcMode) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'فاز (درجه)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: TextField(
+                      key: const Key('inspector_ac_phase_field'),
+                      controller: _acPhaseController,
+                      textAlign: TextAlign.center,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          kAllowedNumericInputPattern,
+                        ),
+                      ],
+                      style: engineeringTextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.emphasis,
+                      ),
+                      decoration: InputDecoration(
+                        suffixText: '°',
+                        suffixStyle: engineeringTextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.inkMuted,
+                        ),
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setState(() => _errorText = null),
+                      onSubmitted: (_) => _apply(),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final deg in const [-90.0, 0.0, 45.0, 90.0])
+                          _PresetPillChip(
+                            label: deg < 0
+                                ? '−${deg.abs().round()}°'
+                                : '${deg.round()}°',
+                            selected:
+                                parseNumericInput(
+                                  _acPhaseController.text,
+                                  mustBePositive: false,
+                                ).value ==
+                                deg,
+                            onTap: () => setState(() {
+                              _acPhaseController.text = deg.round().toString();
+                              _errorText = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'مرجع کسینوسی (پیک): A·cos(ωt + φ)',
+                    style: TextStyle(fontSize: 11.5, color: tokens.inkMuted),
                   ),
                 ],
                 if (_isDependentSource) ...[
