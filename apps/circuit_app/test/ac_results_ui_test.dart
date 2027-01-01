@@ -116,20 +116,20 @@ void main() {
       solution: res.acSolution!,
     );
 
-    // U1.inp wire (6,6)-(6,8) must carry zero current and never map to U1.
+    // U1.inp wire (6,6)-(6,8) must carry zero current and never map to U1
+    // (the opposite side of the ground rail isolates V1.b, not U1).
     final inpSeg = cwc.currentForSegment(
       const GridPoint(6, 6),
       const GridPoint(6, 8),
     );
     expect(inpSeg, isNotNull);
     expect(inpSeg!.isZero, isTrue);
-    expect(
-      cwc.seriesElementForSegment(
-        const GridPoint(6, 6),
-        const GridPoint(6, 8),
-      ),
-      isNull,
+    final inpSeries = cwc.seriesElementForSegment(
+      const GridPoint(6, 6),
+      const GridPoint(6, 8),
     );
+    expect(inpSeries?.elementId, isNot('U1'));
+    expect(inpSeries?.elementId, 'V1');
 
     // U1.out wire (8,5)-(9,5) must carry 1 mA and map to U1.
     final outSeries = cwc.seriesElementForSegment(
