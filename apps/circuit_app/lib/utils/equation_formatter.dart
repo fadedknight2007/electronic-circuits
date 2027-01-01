@@ -304,6 +304,25 @@ String partTypeShortLabel(PartType type) {
 
 String formatPinRef(PinRef ref) => '${ref.part}.${ref.pin}';
 
+/// Formats a [PinRef] for picker dropdowns, labelling op-amp pins explicitly
+/// as `+ (inp)`, `− (inn)`, and `خروجی (out)`.
+String formatPinPickerLabel(Schematic schematic, PinRef ref) {
+  for (final part in schematic.parts) {
+    if (part.id == ref.part) {
+      if (part.type == PartType.opamp) {
+        return switch (ref.pin) {
+          'inp' => '${ref.part}.+ (inp)',
+          'inn' => '${ref.part}.− (inn)',
+          'out' => '${ref.part}.خروجی (out)',
+          _ => formatPinRef(ref),
+        };
+      }
+      break;
+    }
+  }
+  return formatPinRef(ref);
+}
+
 String formatVoltageControlSummary(List<PinRef> refs) {
   if (refs.length == 2 && refs[0].part == refs[1].part) {
     return 'V(${refs[0].part}.${refs[0].pin}−${refs[1].pin})';

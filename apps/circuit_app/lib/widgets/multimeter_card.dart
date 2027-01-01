@@ -347,9 +347,13 @@ class MultimeterCard extends StatelessWidget {
                     ),
                   ),
                   Directionality(
-                    textDirection: TextDirection.ltr,
+                    textDirection: tappedPart!.type == PartType.opamp
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
                     child: Text(
-                      '(${tappedPart!.type.pinNames[0]} → ${tappedPart!.type.pinNames[1]})',
+                      tappedPart!.type == PartType.opamp
+                          ? 'خروجی از پایه‌ی out'
+                          : '(${tappedPart!.type.pinNames[0]} → ${tappedPart!.type.pinNames[1]})',
                       style: engineeringTextStyle(
                         fontSize: 12,
                         color: tokens.inkMuted,
@@ -398,7 +402,9 @@ class MultimeterCard extends StatelessWidget {
               ),
               if (series != null)
                 Text(
-                  'سری با ${series.elementId} (جهت مرجع: ${series.partType.pinNames[0]} → ${series.partType.pinNames[1]})',
+                  series.partType == PartType.opamp
+                      ? 'سری با ${series.elementId} (خروجی از پایه‌ی out)'
+                      : 'سری با ${series.elementId} (جهت مرجع: ${series.partType.pinNames[0]} → ${series.partType.pinNames[1]})',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

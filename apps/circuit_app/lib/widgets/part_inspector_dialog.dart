@@ -26,6 +26,11 @@ final class SwapPinsAction extends PartInspectorAction {
   final String partId;
 }
 
+final class RotateOpampAction extends PartInspectorAction {
+  const RotateOpampAction(this.partId);
+  final String partId;
+}
+
 /// Returns the dependent source [PartType] preserving [current]'s output kind
 /// (voltage vs. current) while matching the selected control [kind].
 PartType partTypeForControlKind(PartType current, ControlKind kind) {
@@ -396,14 +401,24 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
               ],
             ),
           ),
-          if (widget.part.type.pinCount == 2)
+          if (widget.part.type.pinCount == 2 ||
+              widget.part.type == PartType.opamp)
             IconButton(
-              tooltip: 'جابه‌جایی پین‌ها (+ / −)',
+              tooltip: 'جابه‌جایی + و −',
               icon: const Icon(Icons.swap_horiz_rounded, size: 22),
               color: tokens.ink,
               style: iconStyle,
               onPressed: () =>
                   Navigator.of(context).pop(SwapPinsAction(widget.part.id)),
+            ),
+          if (widget.part.type == PartType.opamp)
+            IconButton(
+              tooltip: 'چرخش',
+              icon: const Icon(Icons.rotate_right_rounded, size: 22),
+              color: tokens.ink,
+              style: iconStyle,
+              onPressed: () =>
+                  Navigator.of(context).pop(RotateOpampAction(widget.part.id)),
             ),
           IconButton(
             tooltip: 'حذف المان',
@@ -451,16 +466,109 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
       );
     }
 
+    // OPAMP shows no value field, unit, or presets; only swap, rotate, delete,
+    // and a short explanatory note.
+    if (part.type == PartType.opamp) {
+      final neutralTonalStyle = FilledButton.styleFrom(
+        backgroundColor: tokens.surfaceAlt,
+        foregroundColor: tokens.ink,
+        minimumSize: const Size(48, 48),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(
+          fontFamily: kPersianFontFamily,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.isSheet) _SheetHandle(),
+          _buildHeader(context, effectiveType),
+          Divider(color: tokens.outline, height: 1),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '+ و − ورودی‌ها هستند و out خروجی؛ خروجی نسبت به زمین سنجیده می‌شود.',
+                  style: TextStyle(fontSize: 12.5, color: tokens.inkMuted),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    FilledButton.tonalIcon(
+                      key: const Key('inspector_opamp_swap'),
+                      onPressed: () =>
+                          Navigator.of(context).pop(SwapPinsAction(part.id)),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('جابه‌جایی + و −'),
+                      style: neutralTonalStyle,
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const Key('inspector_opamp_rotate'),
+                      onPressed: () =>
+                          Navigator.of(context).pop(RotateOpampAction(part.id)),
+                      icon: const Icon(Icons.rotate_right_rounded, size: 18),
+                      label: const Text('چرخش'),
+                      style: neutralTonalStyle,
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('inspector_opamp_delete'),
+                      onPressed: () =>
+                          Navigator.of(context).pop(DeletePartAction(part.id)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: tokens.error,
+                        side: BorderSide(color: tokens.error),
+                        minimumSize: const Size(48, 48),
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text('حذف'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    foregroundColor: tokens.inkMuted,
+                  ),
+                  child: const Text('بستن'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     final unitOptions = unitOptionsForPartType(effectiveType);
     final presets = quickPresetsForPartType(effectiveType);
     final currentShown = _currentShownValue();
     final pinOptions = _allPinOptions();
-    final currentRefOptions = widget.schematic.parts
-        .where((p) => p.type != PartType.gnd)
-        .map((p) => p.id)
-        .toList();
+    final existingRefIsOpamp = widget.schematic.parts.any(
+      (p) => p.id == _selectedCurrentRef && p.type == PartType.opamp,
+    );
+    final currentRefOptions = [
+      for (final p in widget.schematic.parts)
+        if (p.type != PartType.gnd &&
+            (p.type != PartType.opamp || p.id == _selectedCurrentRef))
+          p.id,
+    ];
     final twoPinParts = widget.schematic.parts
-        .where((p) => p.type != PartType.gnd && p.id != part.id)
+        .where(
+          (p) =>
+              p.type != PartType.gnd &&
+              p.type != PartType.opamp &&
+              p.id != part.id,
+        )
         .toList();
 
     return Column(
@@ -716,7 +824,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                               DropdownMenuItem(
                                 value: ref,
                                 child: Text(
-                                  formatPinRef(ref),
+                                  formatPinPickerLabel(widget.schematic, ref),
                                   style: engineeringTextStyle(fontSize: 12.5),
                                 ),
                               ),
@@ -739,7 +847,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                               DropdownMenuItem(
                                 value: ref,
                                 child: Text(
-                                  formatPinRef(ref),
+                                  formatPinPickerLabel(widget.schematic, ref),
                                   style: engineeringTextStyle(fontSize: 12.5),
                                 ),
                               ),
@@ -779,6 +887,17 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                     onChanged: (val) =>
                         setState(() => _selectedCurrentRef = val),
                   ),
+                  if (existingRefIsOpamp) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'توضیح گام‌به‌گام برای کنترل با جریان خروجی آپ‌امپ پشتیبانی نمی‌شود.',
+                      style: TextStyle(
+                        color: tokens.warning,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
                 if (_errorText != null) ...[
                   const SizedBox(height: AppSpacing.md),

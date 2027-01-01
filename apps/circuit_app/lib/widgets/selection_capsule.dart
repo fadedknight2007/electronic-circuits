@@ -15,6 +15,7 @@ class SelectionCapsule extends StatelessWidget {
     required this.onDelete,
     required this.onDismiss,
     this.onSwap,
+    this.onRotate,
   }) : _wireIndex = null,
        _wireNode = null,
        _groundNode = '0';
@@ -29,7 +30,8 @@ class SelectionCapsule extends StatelessWidget {
   }) : _part = null,
        _wireNode = nodeName,
        onEdit = null,
-       onSwap = null;
+       onSwap = null,
+       onRotate = null;
 
   final SchematicPart? _part;
   final int? _wireIndex;
@@ -37,6 +39,7 @@ class SelectionCapsule extends StatelessWidget {
   final String _groundNode;
   final VoidCallback? onEdit;
   final VoidCallback? onSwap;
+  final VoidCallback? onRotate;
   final VoidCallback onDelete;
   final VoidCallback onDismiss;
 
@@ -124,6 +127,16 @@ class SelectionCapsule extends StatelessWidget {
           )
         : null;
 
+    final rotateButton = onRotate != null
+        ? IconButton(
+            tooltip: 'چرخش',
+            icon: const Icon(Icons.rotate_right_rounded, size: 20),
+            color: tokens.ink,
+            onPressed: onRotate,
+            style: iconStyle,
+          )
+        : null;
+
     final deleteButton = IconButton(
       tooltip: 'حذف المان',
       icon: Icon(Icons.delete_outline, size: 20, color: colorScheme.error),
@@ -183,6 +196,7 @@ class SelectionCapsule extends StatelessWidget {
                   const SizedBox(width: AppSpacing.xs),
                 ],
                 ?swapButton,
+                ?rotateButton,
                 deleteButton,
                 closeButton,
               ],
@@ -240,7 +254,7 @@ class SelectionCapsule extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: AppSpacing.xs,
                 runSpacing: AppSpacing.xs,
-                children: [?editButton, ?swapButton, deleteButton],
+                children: [?editButton, ?swapButton, ?rotateButton, deleteButton],
               ),
             ],
           ),

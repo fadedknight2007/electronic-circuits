@@ -203,6 +203,16 @@ class WireCurrents {
     for (final part in schematic.parts) {
       if (part.type == PartType.gnd) continue;
       final current = solution.elementCurrents[part.id];
+      if (part.type == PartType.opamp) {
+        final pinOut = part.pins[2];
+        final nodeOut = nodeOfPoint[pinOut];
+        if (current == null || !current.isFinite) {
+          if (nodeOut != null) failedNodes.add(nodeOut);
+          continue;
+        }
+        injections[pointToId[pinOut]!] += current;
+        continue;
+      }
       final pinA = part.pins[0];
       final pinB = part.pins[1];
       final nodeA = nodeOfPoint[pinA];
@@ -346,12 +356,16 @@ class WireCurrents {
       if (nodeName != null && failedNodes.contains(nodeName)) continue;
 
       // Series element check (independent of current sign).
+      // Op-amp input pins (inp, inn) are never returned as a series element.
+      bool isOpampInput(SeriesWireElement e) =>
+          e.partType == PartType.opamp && e.pinIndex != 2;
+
       final sideU = collectPinsOnSide(edge.u, edge.id);
-      if (sideU.length == 1) {
+      if (sideU.length == 1 && !isOpampInput(sideU.first)) {
         seriesResult[key] = sideU.first;
       } else {
         final sideV = collectPinsOnSide(edge.v, edge.id);
-        if (sideV.length == 1) {
+        if (sideV.length == 1 && !isOpampInput(sideV.first)) {
           seriesResult[key] = sideV.first;
         }
       }

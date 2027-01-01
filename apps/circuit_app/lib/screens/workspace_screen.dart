@@ -432,11 +432,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _handleGroundPlaced(GridPoint point) {
     try {
-      final res = SchematicEditor.addPart(
-        _schematic,
-        type: PartType.gnd,
-        pins: [point],
-      );
+      final res = _activeTool == EditorTool.opamp
+          ? SchematicEditor.placeOpamp(_schematic, point)
+          : SchematicEditor.addPart(
+              _schematic,
+              type: PartType.gnd,
+              pins: [point],
+            );
       _applySchematic(res.schematic);
       _handlePartSelected(res.part.id);
     } on FormatException catch (e) {
@@ -625,6 +627,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _deletePart(partId);
       case SwapPinsAction(:final partId):
         _applySchematic(SchematicEditor.swapPartPins(_schematic, partId));
+      case RotateOpampAction(:final partId):
+        _applySchematic(SchematicEditor.rotateOpamp(_schematic, partId));
     }
   }
 
@@ -908,9 +912,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       return SelectionCapsule.part(
         part: selectedPart,
         onEdit: () => _openPartInspector(selectedPart),
-        onSwap: selectedPart.type.pinCount == 2
+        onSwap:
+            (selectedPart.type.pinCount == 2 ||
+                selectedPart.type == PartType.opamp)
             ? () => _applySchematic(
                 SchematicEditor.swapPartPins(_schematic, selectedPart.id),
+              )
+            : null,
+        onRotate: selectedPart.type == PartType.opamp
+            ? () => _applySchematic(
+                SchematicEditor.rotateOpamp(_schematic, selectedPart.id),
               )
             : null,
         onDelete: () => _deletePart(selectedPart.id),
@@ -1077,7 +1088,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (point != null) {
           mapped = mapPointToPinRef(_schematic, conv, point);
         } else if (part != null) {
-          mapped = mapPointToPinRef(_schematic, conv, part.pins[0]);
+          final targetPin = part.type == PartType.opamp
+              ? part.pins[2]
+              : part.pins[0];
+          mapped = mapPointToPinRef(_schematic, conv, targetPin);
         } else if (wireSegA != null && wireSegB != null) {
           mapped = mapWireToPinRef(_schematic, conv, wireSegA, wireSegB);
         }

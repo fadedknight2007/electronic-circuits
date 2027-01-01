@@ -167,19 +167,23 @@ GridPoint? pointForPinRef(Schematic schematic, PinRef ref) {
   return null;
 }
 
-/// Computes the branch voltage `v(a) - v(b)` across [part], or `null` when
-/// node mappings or voltages are unavailable.
+/// Computes the branch voltage `v(a) - v(b)` across a two-terminal [part],
+/// or `v(out)` for an op-amp, or `null` when node mappings or voltages are
+/// unavailable.
 double? branchVoltageForPart(
   SchematicPart part,
   Map<GridPoint, String>? nodeOfPoint,
   Solution? solution,
 ) {
-  if (part.type == PartType.gnd ||
-      part.pins.length < 2 ||
-      nodeOfPoint == null ||
-      solution == null) {
+  if (part.type == PartType.gnd || nodeOfPoint == null || solution == null) {
     return null;
   }
+  if (part.type == PartType.opamp) {
+    final nodeOut = nodeOfPoint[part.pins[2]];
+    if (nodeOut == null) return null;
+    return solution.nodeVoltages[nodeOut];
+  }
+  if (part.pins.length < 2) return null;
   final nodeA = nodeOfPoint[part.pins[0]];
   final nodeB = nodeOfPoint[part.pins[1]];
   if (nodeA == null || nodeB == null) return null;
