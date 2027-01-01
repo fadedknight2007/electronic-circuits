@@ -74,8 +74,12 @@ void main() {
     );
 
     expect(find.text('آپ‌امپ ایده‌آل'), findsOneWidget);
-    expect(find.text('جریان و توان خروجی آپ‌امپ'), findsOneWidget);
     expect(find.text(warningText), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('جریان و توان خروجی آپ‌امپ'),
+      200,
+    );
+    expect(find.text('جریان و توان خروجی آپ‌امپ'), findsOneWidget);
   });
 
   testWidgets('shows positive feedback warning line when inp and inn are swapped',
