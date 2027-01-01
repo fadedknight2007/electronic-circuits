@@ -242,17 +242,24 @@ class ComplexWireCurrents {
       seriesResult[key] = null;
     }
 
-    List<SeriesWireElement> collectPinsOnSide(
+    final hasOpamp = schematic.parts.any((p) => p.type == PartType.opamp);
+
+    ({List<SeriesWireElement> pins, bool hasHub}) collectPinsOnSide(
       int startVertex,
       int blockedEdgeId,
     ) {
       final visited = <int>{startVertex};
       final stack = <int>[startVertex];
       final found = <SeriesWireElement>[];
+      var hasHub = false;
       while (stack.isNotEmpty) {
         final curr = stack.removeLast();
+        if (curr == groundHubId) {
+          hasHub = true;
+          if (hasOpamp) return (pins: found, hasHub: true);
+        }
         found.addAll(nonGndPinsAtVertex[curr]);
-        if (found.length > 1) return found;
+        if (found.length > 1) return (pins: found, hasHub: hasHub);
         for (final e in adj[curr]) {
           if (e.id == blockedEdgeId) continue;
           final next = e.u == curr ? e.v : e.u;
@@ -261,7 +268,7 @@ class ComplexWireCurrents {
           }
         }
       }
-      return found;
+      return (pins: found, hasHub: hasHub);
     }
 
     bool isOpampInput(SeriesWireElement e) =>
@@ -278,12 +285,20 @@ class ComplexWireCurrents {
       if (nodeName != null && failedNodes.contains(nodeName)) continue;
 
       final sideU = collectPinsOnSide(edge.u, edge.id);
-      if (sideU.length == 1 && !isOpampInput(sideU.first)) {
-        seriesResult[key] = sideU.first;
+      final sideUEligible =
+          (!hasOpamp || !sideU.hasHub) &&
+          sideU.pins.length == 1 &&
+          !isOpampInput(sideU.pins.first);
+      if (sideUEligible) {
+        seriesResult[key] = sideU.pins.first;
       } else {
         final sideV = collectPinsOnSide(edge.v, edge.id);
-        if (sideV.length == 1 && !isOpampInput(sideV.first)) {
-          seriesResult[key] = sideV.first;
+        final sideVEligible =
+            (!hasOpamp || !sideV.hasHub) &&
+            sideV.pins.length == 1 &&
+            !isOpampInput(sideV.pins.first);
+        if (sideVEligible) {
+          seriesResult[key] = sideV.pins.first;
         }
       }
 
@@ -720,17 +735,24 @@ class WireCurrents {
       seriesResult[key] = null;
     }
 
-    List<SeriesWireElement> collectPinsOnSide(
+    final hasOpamp = schematic.parts.any((p) => p.type == PartType.opamp);
+
+    ({List<SeriesWireElement> pins, bool hasHub}) collectPinsOnSide(
       int startVertex,
       int blockedEdgeId,
     ) {
       final visited = <int>{startVertex};
       final stack = <int>[startVertex];
       final found = <SeriesWireElement>[];
+      var hasHub = false;
       while (stack.isNotEmpty) {
         final curr = stack.removeLast();
+        if (curr == groundHubId) {
+          hasHub = true;
+          if (hasOpamp) return (pins: found, hasHub: true);
+        }
         found.addAll(nonGndPinsAtVertex[curr]);
-        if (found.length > 1) return found;
+        if (found.length > 1) return (pins: found, hasHub: hasHub);
         for (final e in adj[curr]) {
           if (e.id == blockedEdgeId) continue;
           final next = e.u == curr ? e.v : e.u;
@@ -739,7 +761,7 @@ class WireCurrents {
           }
         }
       }
-      return found;
+      return (pins: found, hasHub: hasHub);
     }
 
     for (final edge in bridgeParentEdge) {
@@ -758,12 +780,20 @@ class WireCurrents {
           e.partType == PartType.opamp && e.pinIndex != 2;
 
       final sideU = collectPinsOnSide(edge.u, edge.id);
-      if (sideU.length == 1 && !isOpampInput(sideU.first)) {
-        seriesResult[key] = sideU.first;
+      final sideUEligible =
+          (!hasOpamp || !sideU.hasHub) &&
+          sideU.pins.length == 1 &&
+          !isOpampInput(sideU.pins.first);
+      if (sideUEligible) {
+        seriesResult[key] = sideU.pins.first;
       } else {
         final sideV = collectPinsOnSide(edge.v, edge.id);
-        if (sideV.length == 1 && !isOpampInput(sideV.first)) {
-          seriesResult[key] = sideV.first;
+        final sideVEligible =
+            (!hasOpamp || !sideV.hasHub) &&
+            sideV.pins.length == 1 &&
+            !isOpampInput(sideV.pins.first);
+        if (sideVEligible) {
+          seriesResult[key] = sideV.pins.first;
         }
       }
 
