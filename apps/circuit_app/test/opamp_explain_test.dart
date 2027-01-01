@@ -78,6 +78,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('جریان و توان خروجی آپ‌امپ'),
       200,
+      scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('جریان و توان خروجی آپ‌امپ'), findsOneWidget);
   });
