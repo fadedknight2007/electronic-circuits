@@ -172,11 +172,35 @@ class SchematicEditor {
         parts: [...schematic.parts, part],
         wires: schematic.wires,
         queries: schematic.queries,
-        acFrequency: schematic.acFrequency,
+        acFrequency: (ac != null && schematic.acFrequency == null)
+            ? AcFrequency(value: 50.0, unit: AcFrequencyUnit.hz)
+            : schematic.acFrequency,
       ),
       part: part,
     );
   }
+
+  /// Sets or clears the circuit-level AC frequency immutably.
+  static Schematic setAcFrequency(
+    Schematic schematic,
+    AcFrequency? frequency,
+  ) {
+    return Schematic(
+      version: effectiveVersionFor(schematic.parts, frequency),
+      parts: schematic.parts,
+      wires: schematic.wires,
+      queries: schematic.queries,
+      acFrequency: frequency,
+    );
+  }
+
+  static int effectiveVersionFor(
+    List<SchematicPart> parts,
+    AcFrequency? acFrequency,
+  ) =>
+      (acFrequency != null || parts.any((p) => p.ac != null))
+          ? acVersion
+          : supportedVersion;
 
   /// Splits and trims any wire segments collinear with and overlapping the open
   /// interval between the two pins of [partId] so a newly placed two-pin part

@@ -123,6 +123,31 @@ String formatPartValue(PartType type, double? value) {
   }
 }
 
+/// Formats a [SchematicPart]'s display value, rendering AC sources as concise
+/// peak phasors (`10∠0° V`, `5∠−45° mA`) and delegating DC parts to
+/// [formatPartValue].
+String formatSchematicPartValue(SchematicPart part) {
+  final ac = part.ac;
+  if (ac != null) {
+    final unit = part.type == PartType.v ? 'V' : 'A';
+    final ampText = formatEngineering(ac.amplitude, '');
+    final deg = cleanZero(ac.phaseDeg, epsilon: 1e-9);
+    final degText = deg < 0
+        ? '−${_formatCompactNumber(deg.abs())}°'
+        : '${_formatCompactNumber(deg)}°';
+    return '$ampText∠$degText $unit';
+  }
+  return formatPartValue(part.type, part.value);
+}
+
+/// Formats a circuit-level [AcFrequency] concisely (`f = 50 Hz` / `ω = 1000 rad/s`).
+String formatAcFrequency(AcFrequency frequency) {
+  if (frequency.unit == AcFrequencyUnit.hz) {
+    return 'f = ${formatEngineering(frequency.value, 'Hz')}';
+  }
+  return 'ω = ${formatEngineering(frequency.value, 'rad/s')}';
+}
+
 String _formatSci(double value, int sigDigits) {
   final str = value.toStringAsExponential(math.max(0, sigDigits - 1));
   final parts = str.split('e');

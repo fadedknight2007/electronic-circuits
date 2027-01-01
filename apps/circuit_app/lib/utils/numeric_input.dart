@@ -110,6 +110,7 @@ List<UnitOption> unitOptionsForPartType(PartType type) {
       UnitOption(label: 'F', factorToBase: 1.0),
     ],
     PartType.l => const [
+      UnitOption(label: 'nH', factorToBase: 1e-9),
       UnitOption(label: 'µH', factorToBase: 1e-6),
       UnitOption(label: 'mH', factorToBase: 1e-3),
       UnitOption(label: 'H', factorToBase: 1.0),
@@ -172,5 +173,80 @@ List<double> quickPresetsForPartType(PartType type) {
     PartType.ccvs ||
     PartType.cccs => const [1, 2, 5, 10],
     PartType.gnd || PartType.opamp => const [],
+  };
+}
+
+/// Typed SI preset carrying its exact display label, unit, and scaled number.
+class SiPresetOption {
+  const SiPresetOption({
+    required this.label,
+    required this.siValue,
+    required this.unitLabel,
+    required this.displayNumber,
+  });
+
+  final String label;
+  final double siValue;
+  final String unitLabel;
+  final String displayNumber;
+}
+
+/// Exact SI quick presets for reactive parts (`C` and `L`) so tapping a chip
+/// sets both the exact SI value and the matching unit selector cleanly.
+List<SiPresetOption> siPresetsForPartType(PartType type) {
+  return switch (type) {
+    PartType.c => const [
+      SiPresetOption(
+        label: '100 nF',
+        siValue: 1e-7,
+        unitLabel: 'nF',
+        displayNumber: '100',
+      ),
+      SiPresetOption(
+        label: '1 µF',
+        siValue: 1e-6,
+        unitLabel: 'µF',
+        displayNumber: '1',
+      ),
+      SiPresetOption(
+        label: '10 µF',
+        siValue: 1e-5,
+        unitLabel: 'µF',
+        displayNumber: '10',
+      ),
+      SiPresetOption(
+        label: '100 µF',
+        siValue: 1e-4,
+        unitLabel: 'µF',
+        displayNumber: '100',
+      ),
+    ],
+    PartType.l => const [
+      SiPresetOption(
+        label: '1 mH',
+        siValue: 1e-3,
+        unitLabel: 'mH',
+        displayNumber: '1',
+      ),
+      SiPresetOption(
+        label: '10 mH',
+        siValue: 1e-2,
+        unitLabel: 'mH',
+        displayNumber: '10',
+      ),
+      SiPresetOption(
+        label: '100 mH',
+        siValue: 1e-1,
+        unitLabel: 'mH',
+        displayNumber: '100',
+      ),
+      SiPresetOption(
+        label: '1 H',
+        siValue: 1.0,
+        unitLabel: 'H',
+        displayNumber: '1',
+      ),
+    ],
+    _ => const [],
   };
 }
