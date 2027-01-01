@@ -113,6 +113,16 @@ const List<ToolPaletteCategory> kToolPaletteCategories = [
     ],
   ),
   ToolPaletteCategory(
+    title: 'عناصر فعال',
+    items: [
+      ToolPaletteItem(
+        tool: EditorTool.opamp,
+        label: 'آپ‌امپ ایده‌آل (OPAMP)',
+        icon: Icons.change_history_rounded,
+      ),
+    ],
+  ),
+  ToolPaletteCategory(
     title: 'ابزارها',
     items: [
       ToolPaletteItem(
@@ -133,6 +143,7 @@ bool isPaletteOnlyTool(EditorTool tool) {
     case EditorTool.vccs:
     case EditorTool.ccvs:
     case EditorTool.cccs:
+    case EditorTool.opamp:
     case EditorTool.delete:
       return true;
     case EditorTool.select:
@@ -155,6 +166,8 @@ String editorToolHint(EditorTool tool) {
       return 'برای حذف المان یا سیم، روی آن بزنید.';
     case EditorTool.ground:
       return 'برای قرار دادن گره زمین (GND)، روی یک نقطه شبکه بزنید.';
+    case EditorTool.opamp:
+      return 'برای قرار دادن آپ‌امپ ایده‌آل، روی یک نقطه شبکه بزنید.';
     case EditorTool.resistor:
     case EditorTool.voltageSource:
     case EditorTool.currentSource:

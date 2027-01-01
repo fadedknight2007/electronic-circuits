@@ -120,6 +120,95 @@ class SchematicPainter extends CustomPainter {
       ? stepHighlightColor!
       : colorScheme.primary;
 
+  /// Shared op-amp triangle and lead geometry derived purely from stored pin
+  /// coordinates. Returns `null` for degenerate layouts where `m == out`.
+  static ({
+    Offset inpOffset,
+    Offset innOffset,
+    Offset outOffset,
+    Offset baseA,
+    Offset baseB,
+    Offset tip,
+    Offset baseMid,
+    Offset inpLeadEnd,
+    Offset innLeadEnd,
+    Offset plusCenter,
+    Offset minusCenter,
+    Offset labelCenter,
+    Offset unitForward,
+    Offset unitPerp,
+  })? opampGeometry(SchematicPart part, GridGeometry geometry) {
+    if (part.type != PartType.opamp || part.pins.length != 3) {
+      return null;
+    }
+    final pInp = geometry.toOffset(part.pins[0]);
+    final pInn = geometry.toOffset(part.pins[1]);
+    final pOut = geometry.toOffset(part.pins[2]);
+    final m = Offset((pInp.dx + pInn.dx) / 2, (pInp.dy + pInn.dy) / 2);
+    final axis = pOut - m;
+    final axisLen = axis.distance;
+    if (axisLen < 1e-3) {
+      return null;
+    }
+    final u = Offset(axis.dx / axisLen, axis.dy / axisLen);
+    final n = Offset(-u.dy, u.dx);
+
+    // Keep the triangle nicely proportioned inside the 2x2 cell span.
+    final leadIn = math.min(20.0, axisLen * 0.22);
+    final leadOut = math.min(18.0, axisLen * 0.20);
+    final triLen = math.max(12.0, axisLen - leadIn - leadOut);
+    final baseMid = m + u * leadIn;
+    final tip = baseMid + u * triLen;
+
+    // Input pin perpendicular offsets determine triangle height and polarity side.
+    final dInp = (pInp.dx - m.dx) * n.dx + (pInp.dy - m.dy) * n.dy;
+    final dInn = (pInn.dx - m.dx) * n.dx + (pInn.dy - m.dy) * n.dy;
+    final inpSign = dInp >= dInn ? 1.0 : -1.0;
+    final innSign = -inpSign;
+
+    final span = math.max((dInp - dInn).abs(), 24.0);
+    final halfBase = math.min(math.max(span * 0.62, 26.0), 46.0);
+    final baseA = baseMid + n * halfBase;
+    final baseB = baseMid - n * halfBase;
+
+    // Lead attachment points along the base edge (aligned with input pins).
+    final inpAttachDist = dInp.abs() > 1e-3
+        ? dInp.clamp(-halfBase * 0.82, halfBase * 0.82)
+        : inpSign * halfBase * 0.5;
+    final innAttachDist = dInn.abs() > 1e-3
+        ? dInn.clamp(-halfBase * 0.82, halfBase * 0.82)
+        : innSign * halfBase * 0.5;
+    final inpLeadEnd = baseMid + n * inpAttachDist;
+    final innLeadEnd = baseMid + n * innAttachDist;
+
+    // Upright +/- centers inside the triangle near the base edge.
+    final signInset = math.min(13.0, triLen * 0.26);
+    final plusCenter = baseMid + u * signInset + n * (inpAttachDist * 0.85);
+    final minusCenter = baseMid + u * signInset + n * (innAttachDist * 0.85);
+
+    // Label positioned clear of the triangle and leads (above on screen when possible).
+    final bodyCenter = Offset((baseMid.dx + tip.dx) / 2, (baseMid.dy + tip.dy) / 2);
+    final upSide = n.dy <= 0 ? n : Offset(-n.dx, -n.dy);
+    final labelCenter = bodyCenter + upSide * (halfBase + 14.0);
+
+    return (
+      inpOffset: pInp,
+      innOffset: pInn,
+      outOffset: pOut,
+      baseA: baseA,
+      baseB: baseB,
+      tip: tip,
+      baseMid: baseMid,
+      inpLeadEnd: inpLeadEnd,
+      innLeadEnd: innLeadEnd,
+      plusCenter: plusCenter,
+      minusCenter: minusCenter,
+      labelCenter: labelCenter,
+      unitForward: u,
+      unitPerp: n,
+    );
+  }
+
   /// Computes non-overlapping node voltage label placements shared by both
   /// [paint] and [computeContentBounds] so auto-fit always includes labels.
   static List<NodeLabelPlacement> computeNodeLabelPlacements({
@@ -140,6 +229,21 @@ class SchematicPainter extends CustomPainter {
       if (part.type == PartType.gnd) {
         final p = geometry.toOffset(part.pins[0]);
         obstacles.add(Rect.fromLTRB(p.dx - 16, p.dy - 4, p.dx + 16, p.dy + 26));
+        continue;
+      }
+
+      if (part.type == PartType.opamp) {
+        final g = opampGeometry(part, geometry);
+        if (g != null) {
+          final minX = math.min(g.baseA.dx, math.min(g.baseB.dx, g.tip.dx));
+          final maxX = math.max(g.baseA.dx, math.max(g.baseB.dx, g.tip.dx));
+          final minY = math.min(g.baseA.dy, math.min(g.baseB.dy, g.tip.dy));
+          final maxY = math.max(g.baseA.dy, math.max(g.baseB.dy, g.tip.dy));
+          obstacles.add(Rect.fromLTRB(minX - 6, minY - 6, maxX + 6, maxY + 6));
+          obstacles.add(
+            Rect.fromCenter(center: g.labelCenter, width: 32, height: 18),
+          );
+        }
         continue;
       }
 
@@ -316,6 +420,30 @@ class SchematicPainter extends CustomPainter {
       if (part.type == PartType.gnd) {
         final p = geometry.toOffset(part.pins[0]);
         includeRect(Rect.fromLTRB(p.dx - 16, p.dy - 4, p.dx + 16, p.dy + 26));
+        continue;
+      }
+
+      if (part.type == PartType.opamp) {
+        for (final pin in part.pins) {
+          includeRect(
+            Rect.fromCenter(
+              center: geometry.toOffset(pin),
+              width: 16,
+              height: 16,
+            ),
+          );
+        }
+        final g = opampGeometry(part, geometry);
+        if (g != null) {
+          final minX = math.min(g.baseA.dx, math.min(g.baseB.dx, g.tip.dx));
+          final maxX = math.max(g.baseA.dx, math.max(g.baseB.dx, g.tip.dx));
+          final minY = math.min(g.baseA.dy, math.min(g.baseB.dy, g.tip.dy));
+          final maxY = math.max(g.baseA.dy, math.max(g.baseB.dy, g.tip.dy));
+          includeRect(Rect.fromLTRB(minX - 8, minY - 8, maxX + 8, maxY + 8));
+          includeRect(
+            Rect.fromCenter(center: g.labelCenter, width: 36, height: 22),
+          );
+        }
         continue;
       }
 
@@ -668,7 +796,7 @@ class SchematicPainter extends CustomPainter {
     final isSelected = part.id == selectedPartId;
     final isHighlighted = highlightedPartIds.contains(part.id);
     final isError = errorIds.contains(part.id);
-    final isMissingValue = part.type != PartType.gnd && part.value == null;
+    final isMissingValue = part.type.hasValue && part.value == null;
     final isMissingControl =
         part.type.controlKind != ControlKind.none && part.control == null;
     final isIncomplete = isMissingValue || isMissingControl;
@@ -684,6 +812,18 @@ class SchematicPainter extends CustomPainter {
 
     if (part.type == PartType.gnd) {
       _drawGround(canvas, geometry.toOffset(part.pins[0]), accent, isSelected);
+      return;
+    }
+
+    if (part.type == PartType.opamp) {
+      _drawOpamp(
+        canvas,
+        part,
+        accent: accent,
+        isSelected: isSelected,
+        isHighlighted: isHighlighted,
+        isError: isError,
+      );
       return;
     }
 
@@ -807,6 +947,126 @@ class SchematicPainter extends CustomPainter {
     }
 
     _drawPartLabel(canvas, part, a, b, mid, accent);
+  }
+
+  void _drawOpamp(
+    Canvas canvas,
+    SchematicPart part, {
+    required Color accent,
+    required bool isSelected,
+    required bool isHighlighted,
+    required bool isError,
+  }) {
+    final g = opampGeometry(part, geometry);
+    final strokeWidth = (isSelected || isHighlighted || isError) ? 2.8 : 2.1;
+    final bodyPaint = Paint()
+      ..color = accent
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final fillColor = isError
+        ? colorScheme.errorContainer.withValues(alpha: 0.45)
+        : (isSelected || isHighlighted)
+        ? _activeHighlightColor.withValues(alpha: 0.16)
+        : colorScheme.surface;
+
+    if (g == null) {
+      // Degenerate JSON layout: draw pin dots and label without crashing.
+      final pinPaint = Paint()..color = accent;
+      for (final pin in part.pins) {
+        canvas.drawCircle(geometry.toOffset(pin), 3.8, pinPaint);
+      }
+      final fallbackPos =
+          geometry.toOffset(part.pins[2]) + const Offset(0, -18);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: part.id,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: accent,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, fallbackPos - Offset(tp.width / 2, tp.height / 2));
+      return;
+    }
+
+    final triangle = Path()
+      ..moveTo(g.baseA.dx, g.baseA.dy)
+      ..lineTo(g.baseB.dx, g.baseB.dy)
+      ..lineTo(g.tip.dx, g.tip.dy)
+      ..close();
+
+    if (isSelected || isHighlighted || isError) {
+      canvas.drawPath(
+        triangle,
+        Paint()
+          ..color = accent.withValues(alpha: 0.14)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 9.0
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
+    // Leads connecting stored pins to the triangle body.
+    canvas.drawLine(g.inpOffset, g.inpLeadEnd, bodyPaint);
+    canvas.drawLine(g.innOffset, g.innLeadEnd, bodyPaint);
+    canvas.drawLine(g.tip, g.outOffset, bodyPaint);
+
+    // Triangle fill and outline.
+    canvas.drawPath(triangle, Paint()..color = fillColor);
+    canvas.drawPath(triangle, bodyPaint);
+
+    // Upright '+' and '−' signs drawn in unrotated canvas coordinates.
+    final signPaint = Paint()
+      ..color = accent
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round;
+    const arm = 4.2;
+    // '+' at inp side
+    canvas.drawLine(
+      Offset(g.plusCenter.dx - arm, g.plusCenter.dy),
+      Offset(g.plusCenter.dx + arm, g.plusCenter.dy),
+      signPaint,
+    );
+    canvas.drawLine(
+      Offset(g.plusCenter.dx, g.plusCenter.dy - arm),
+      Offset(g.plusCenter.dx, g.plusCenter.dy + arm),
+      signPaint,
+    );
+    // '−' at inn side
+    canvas.drawLine(
+      Offset(g.minusCenter.dx - arm, g.minusCenter.dy),
+      Offset(g.minusCenter.dx + arm, g.minusCenter.dy),
+      signPaint,
+    );
+
+    if (editMode || isSelected) {
+      final pinPaint = Paint()..color = accent;
+      canvas.drawCircle(g.inpOffset, 3.5, pinPaint);
+      canvas.drawCircle(g.innOffset, 3.5, pinPaint);
+      canvas.drawCircle(g.outOffset, 3.5, pinPaint);
+    }
+
+    // ID label positioned clear of leads.
+    final tp = TextPainter(
+      text: TextSpan(
+        text: part.id,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: accent,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, g.labelCenter - Offset(tp.width / 2, tp.height / 2));
   }
 
   void _drawResistorBody(Canvas canvas, double halfBody, Paint paint) {

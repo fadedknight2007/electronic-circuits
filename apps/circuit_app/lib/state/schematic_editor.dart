@@ -96,7 +96,9 @@ class SchematicEditor {
         return null;
       case ControlKind.voltage:
         for (final part in schematic.parts) {
-          if (part.type != PartType.gnd && part.type.pinNames.length >= 2) {
+          if (part.type != PartType.gnd &&
+              part.type != PartType.opamp &&
+              part.type.pinNames.length >= 2) {
             return SchematicControl.voltage([
               PinRef(part: part.id, pin: part.type.pinNames[0]),
               PinRef(part: part.id, pin: part.type.pinNames[1]),
@@ -110,7 +112,7 @@ class SchematicEditor {
         ]);
       case ControlKind.current:
         for (final part in schematic.parts) {
-          if (part.type != PartType.gnd) {
+          if (part.type != PartType.gnd && part.type != PartType.opamp) {
             return SchematicControl.current(part.id);
           }
         }
@@ -493,12 +495,86 @@ class SchematicEditor {
     );
   }
 
+  /// Places an ideal op-amp centered at [c] with `−` on top and `out` pointing
+  /// right: `inp = c + (-1, 1)`, `inn = c + (-1, -1)`, `out = c + (1, 0)`.
+  static ({Schematic schematic, SchematicPart part}) placeOpamp(
+    Schematic schematic,
+    GridPoint c,
+  ) {
+    return addPart(
+      schematic,
+      type: PartType.opamp,
+      pins: [
+        GridPoint(c.x - 1, c.y + 1),
+        GridPoint(c.x - 1, c.y - 1),
+        GridPoint(c.x + 1, c.y),
+      ],
+    );
+  }
+
+  /// Rotates an op-amp 90 degrees clockwise around the exact centre
+  /// `(inp + inn + 2 * out) / 4` when divisible by 4 in both axes; otherwise
+  /// rotates around its `out` pin so four rotations always return the original
+  /// pin positions.
+  static Schematic rotateOpamp(Schematic schematic, String partId) {
+    return Schematic(
+      version: 2,
+      parts: [
+        for (final p in schematic.parts)
+          if (p.id == partId && p.type == PartType.opamp)
+            _rotatedOpampPart(p)
+          else
+            p,
+      ],
+      wires: schematic.wires,
+      queries: schematic.queries,
+    );
+  }
+
+  static SchematicPart _rotatedOpampPart(SchematicPart p) {
+    final inp = p.pins[0];
+    final inn = p.pins[1];
+    final out = p.pins[2];
+    final sumX = inp.x + inn.x + 2 * out.x;
+    final sumY = inp.y + inn.y + 2 * out.y;
+    final GridPoint center;
+    if (sumX % 4 == 0 && sumY % 4 == 0) {
+      center = GridPoint(sumX ~/ 4, sumY ~/ 4);
+    } else {
+      center = out;
+    }
+
+    GridPoint rot90Cw(GridPoint pt) {
+      final dx = pt.x - center.x;
+      final dy = pt.y - center.y;
+      return GridPoint(center.x - dy, center.y + dx);
+    }
+
+    return SchematicPart(
+      id: p.id,
+      type: p.type,
+      pins: [rot90Cw(inp), rot90Cw(inn), rot90Cw(out)],
+      value: p.value,
+      control: p.control,
+      confidence: p.confidence,
+    );
+  }
+
   static Schematic swapPartPins(Schematic schematic, String partId) {
     return Schematic(
       version: 2,
       parts: [
         for (final p in schematic.parts)
-          if (p.id == partId && p.type.pinCount == 2)
+          if (p.id == partId && p.type == PartType.opamp)
+            SchematicPart(
+              id: p.id,
+              type: p.type,
+              pins: [p.pins[1], p.pins[0], p.pins[2]],
+              value: p.value,
+              control: p.control,
+              confidence: p.confidence,
+            )
+          else if (p.id == partId && p.type.pinCount == 2)
             SchematicPart(
               id: p.id,
               type: p.type,

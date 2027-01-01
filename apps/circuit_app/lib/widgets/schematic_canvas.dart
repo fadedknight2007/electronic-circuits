@@ -25,6 +25,7 @@ enum EditorTool {
   ccvs,
   cccs,
   ground,
+  opamp,
 }
 
 extension EditorToolPartType on EditorTool {
@@ -46,6 +47,8 @@ extension EditorToolPartType on EditorTool {
         return PartType.cccs;
       case EditorTool.ground:
         return PartType.gnd;
+      case EditorTool.opamp:
+        return PartType.opamp;
       case EditorTool.select:
       case EditorTool.wire:
       case EditorTool.delete:
@@ -450,6 +453,15 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       if (part.type == PartType.gnd) {
         final p = geometry.toOffset(part.pins[0]) + const Offset(0, 10);
         d = (canvasPos - p).distance;
+      } else if (part.type == PartType.opamp) {
+        final g = SchematicPainter.opampGeometry(part, geometry);
+        if (g == null) {
+          d = part.pins
+              .map((pin) => (canvasPos - geometry.toOffset(pin)).distance)
+              .reduce(math.min);
+        } else {
+          d = _distanceToTriangle(canvasPos, g.baseA, g.baseB, g.tip);
+        }
       } else {
         final a = geometry.toOffset(part.pins[0]);
         final b = geometry.toOffset(part.pins[1]);
@@ -566,16 +578,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
 
         final current = sol.elementCurrents[part.id];
         final power = sol.elementPowers[part.id];
-        double? partVoltage;
-        if (nodeMap != null) {
-          final na = nodeMap[part.pins[0]];
-          final nb = nodeMap[part.pins[1]];
-          final va = na != null ? sol.nodeVoltages[na] : null;
-          final vb = nb != null ? sol.nodeVoltages[nb] : null;
-          if (va != null && vb != null) {
-            partVoltage = va - vb;
-          }
-        }
+        final partVoltage = branchVoltageForPart(part, nodeMap, sol);
         if (current == null && power == null && partVoltage == null) {
           _clearProbe();
           return;
@@ -702,7 +705,8 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       return;
     }
 
-    if (widget.activeTool == EditorTool.ground) {
+    if (widget.activeTool == EditorTool.ground ||
+        widget.activeTool == EditorTool.opamp) {
       widget.onGridTap?.call(snapped);
       return;
     }
@@ -721,7 +725,9 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     }
 
     final partType = widget.activeTool.partType;
-    if (partType != null && partType != PartType.gnd) {
+    if (partType != null &&
+        partType != PartType.gnd &&
+        partType != PartType.opamp) {
       if (_draftStart == null) {
         setState(() => _draftStart = snapped);
       } else if (_draftStart != snapped) {
@@ -844,16 +850,19 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
             const SizedBox(height: 4),
             if (probe.partVoltage != null)
               _ProbeMetricRow(
-                label: 'ولتاژ',
+                label: part.type == PartType.opamp ? 'V_out' : 'ولتاژ',
                 value: formatVoltage(probe.partVoltage!),
               ),
             if (probe.partCurrent != null)
               _ProbeMetricRow(
-                label: 'جریان',
+                label: part.type == PartType.opamp ? 'I_out' : 'جریان',
                 value: formatCurrent(probe.partCurrent!),
               ),
             if (power != null)
-              _ProbeMetricRow(label: 'توان', value: formatPower(power)),
+              _ProbeMetricRow(
+                label: part.type == PartType.opamp ? 'P' : 'توان',
+                value: formatPower(power),
+              ),
           ],
         ),
       );
@@ -1374,4 +1383,26 @@ class _ProbeMetricRow extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _pointInTriangle(Offset p, Offset a, Offset b, Offset c) {
+  double sign(Offset p1, Offset p2, Offset p3) =>
+      (p1.dx - p3.dx) * (p2.dy - p3.dy) - (p2.dx - p3.dx) * (p1.dy - p3.dy);
+
+  final d1 = sign(p, a, b);
+  final d2 = sign(p, b, c);
+  final d3 = sign(p, c, a);
+  final hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  final hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
+}
+
+double _distanceToTriangle(Offset p, Offset a, Offset b, Offset c) {
+  if (_pointInTriangle(p, a, b, c)) {
+    return 0.0;
+  }
+  return math.min(
+    distanceToSegment(p, a, b),
+    math.min(distanceToSegment(p, b, c), distanceToSegment(p, c, a)),
+  );
 }
