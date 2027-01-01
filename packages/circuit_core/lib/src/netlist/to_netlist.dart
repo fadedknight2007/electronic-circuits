@@ -104,7 +104,7 @@ ConversionResult toNetlist(Schematic schematic) {
         id: part.id,
         type: part.type.toElementType(),
         nodes: nodes,
-        value: part.value!,
+        value: part.type.hasValue ? part.value! : 0.0,
         control: control,
       ),
     );

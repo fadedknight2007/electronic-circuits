@@ -548,7 +548,7 @@ void main() {
       // 1. Every two-terminal PartType gains an arrow (2 lines) + polarity (+: 2, −: 1)
       //    = 5 extra drawn line segments when showReferenceArrows is enabled.
       for (final type in core.PartType.values) {
-        if (type == core.PartType.gnd) continue;
+        if (type == core.PartType.gnd || type == core.PartType.opamp) continue;
         final s = core.Schematic(
           version: 2,
           parts: [

@@ -87,12 +87,13 @@ String formatPartUnit(PartType type) {
     case PartType.cccs:
       return 'A/A';
     case PartType.gnd:
+    case PartType.opamp:
       return '';
   }
 }
 
 String formatPartValue(PartType type, double? value) {
-  if (type == PartType.gnd) return '';
+  if (!type.hasValue) return '';
   if (value == null) return '?';
   switch (type) {
     case PartType.r:
@@ -109,6 +110,7 @@ String formatPartValue(PartType type, double? value) {
     case PartType.ccvs:
       return formatResistance(value);
     case PartType.gnd:
+    case PartType.opamp:
       return '';
   }
 }
@@ -262,6 +264,8 @@ String partTypeLabel(PartType type) {
       return 'منبع ولتاژ وابسته به جریان (CCVS)';
     case PartType.cccs:
       return 'منبع جریان وابسته به جریان (CCCS)';
+    case PartType.opamp:
+      return 'آپ‌امپ (OPAMP)';
     case PartType.gnd:
       return 'زمین (GND)';
   }
@@ -283,6 +287,8 @@ String partTypeShortLabel(PartType type) {
       return 'CCVS';
     case PartType.cccs:
       return 'CCCS';
+    case PartType.opamp:
+      return 'آپ‌امپ';
     case PartType.gnd:
       return 'زمین';
   }
@@ -408,6 +414,14 @@ String formatSchematicQuery(SchematicQuery query) {
       title: 'ماتریس مدار منفرد است',
       message:
           'دستگاه معادلات پاسخ یکتایی ندارد (مقادیر یا ضرایب منابع وابسته را بررسی کنید).',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is ExplainNotSupported) {
+    return (
+      title: 'توضیح گام‌به‌گام پشتیبانی نمی‌شود',
+      message:
+          'تولید توضیح گام‌به‌گام برای مدارهای دارای آپ‌امپ هنوز پشتیبانی نمی‌شود.',
       involvedIds: error.involvedIds,
     );
   }

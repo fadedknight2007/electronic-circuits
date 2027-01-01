@@ -170,9 +170,7 @@ TheveninResult thevenin(
 
   final remainingNodes = <String>{};
   for (final element in remaining) {
-    remainingNodes
-      ..add(element.nodes[0])
-      ..add(element.nodes[1]);
+    remainingNodes.addAll(element.nodes);
   }
 
   for (final element in remaining) {

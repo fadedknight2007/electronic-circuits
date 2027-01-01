@@ -27,7 +27,7 @@ void main() {
       expect(schematic.wires.length, 2);
       expect(
         schematic.parts.map((p) => p.type).toSet(),
-        equals(PartType.values.toSet()),
+        equals(PartType.values.where((t) => t != PartType.opamp).toSet()),
       );
 
       final i1 = schematic.parts.firstWhere((p) => p.id == 'I1');

@@ -22,6 +22,8 @@ void main() {
         expect(type.pinCount, equals(tableNames!.length));
         if (type == PartType.gnd) {
           expect(tableNames, equals(['g']));
+        } else if (type == PartType.opamp) {
+          expect(tableNames, equals(['inp', 'inn', 'out']));
         } else {
           expect(tableNames, equals(['a', 'b']));
         }

@@ -25,7 +25,7 @@ String whatIfValueLabel(PartType type) {
     PartType.v => 'ولتاژ',
     PartType.i => 'جریان',
     PartType.vcvs || PartType.vccs || PartType.ccvs || PartType.cccs => 'بهره',
-    PartType.gnd => '',
+    PartType.gnd || PartType.opamp => '',
   };
 }
 

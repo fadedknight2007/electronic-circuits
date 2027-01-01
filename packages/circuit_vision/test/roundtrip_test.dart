@@ -330,6 +330,7 @@ DetectedComponentKind _kindOf(PartType type) => switch (type) {
       PartType.cccs =>
         DetectedComponentKind.dependentCurrentSource,
       PartType.gnd => DetectedComponentKind.ground,
+      PartType.opamp => DetectedComponentKind.unsupported,
     };
 
 PixelBox _boxForPart(SchematicPart part, double scale) {

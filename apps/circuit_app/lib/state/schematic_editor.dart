@@ -46,6 +46,8 @@ class SchematicEditor {
         return 'H';
       case PartType.cccs:
         return 'F';
+      case PartType.opamp:
+        return 'U';
       case PartType.gnd:
         return 'GND';
     }
@@ -77,6 +79,8 @@ class SchematicEditor {
         return 1000;
       case PartType.cccs:
         return 2;
+      case PartType.opamp:
+        return null;
       case PartType.gnd:
         return null;
     }
@@ -132,7 +136,7 @@ class SchematicEditor {
     }
 
     final double? resolvedValue;
-    if (type == PartType.gnd) {
+    if (!type.hasValue) {
       resolvedValue = null;
     } else if (value != null) {
       resolvedValue = value;

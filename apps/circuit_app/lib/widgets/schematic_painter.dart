@@ -718,7 +718,7 @@ class SchematicPainter extends CustomPainter {
       PartType.r => halfBody,
       PartType.v || PartType.i => 20.0,
       PartType.vcvs || PartType.ccvs || PartType.vccs || PartType.cccs => 22.0,
-      PartType.gnd => 0.0,
+      PartType.gnd || PartType.opamp => 0.0,
     };
 
     canvas.save();
@@ -780,6 +780,7 @@ class SchematicPainter extends CustomPainter {
           isVoltage: false,
         );
       case PartType.gnd:
+      case PartType.opamp:
         break;
     }
 

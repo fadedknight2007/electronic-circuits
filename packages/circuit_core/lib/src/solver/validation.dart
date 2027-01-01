@@ -70,10 +70,20 @@ final class NoEquivalent extends CircuitError {
         );
 }
 
+final class ExplainNotSupported extends CircuitError {
+  ExplainNotSupported(List<String> opampIds)
+      : super(
+          'Step-by-step explanation is not yet supported for op-amp(s): '
+          '${opampIds.join(', ')}.',
+          opampIds,
+        );
+}
+
 bool _isVoltageSource(ElementType type) =>
     type == ElementType.v ||
     type == ElementType.vcvs ||
-    type == ElementType.ccvs;
+    type == ElementType.ccvs ||
+    type == ElementType.opamp;
 
 bool _isCurrentSource(ElementType type) =>
     type == ElementType.i ||
@@ -101,14 +111,13 @@ void validateNetlist(Netlist netlist) {
   var touchesGround = false;
 
   for (final element in elements) {
-    final a = element.nodes[0];
-    final b = element.nodes[1];
-    allNodes
-      ..add(a)
-      ..add(b);
-    if (a == ground || b == ground) {
+    allNodes.addAll(element.nodes);
+    if (element.nodes.contains(ground)) {
       touchesGround = true;
     }
+    final (a, b) = element.type == ElementType.opamp
+        ? (element.nodes[2], ground)
+        : (element.nodes[0], element.nodes[1]);
     fullAdj.putIfAbsent(a, () => <_Edge>[]).add(_Edge(element.id, b));
     fullAdj.putIfAbsent(b, () => <_Edge>[]).add(_Edge(element.id, a));
   }
@@ -126,8 +135,8 @@ void validateNetlist(Netlist netlist) {
     throw FloatingNode(floatingNodes);
   }
 
-  // 3. VoltageSourceLoop (V, VCVS, CCVS)
-  final loopIds = _findVoltageSourceLoop(elements);
+  // 3. VoltageSourceLoop (V, VCVS, CCVS, OPAMP)
+  final loopIds = _findVoltageSourceLoop(elements, ground);
   if (loopIds != null) {
     throw VoltageSourceLoop(loopIds);
   }
@@ -138,8 +147,9 @@ void validateNetlist(Netlist netlist) {
     if (_isCurrentSource(element.type)) {
       continue;
     }
-    final a = element.nodes[0];
-    final b = element.nodes[1];
+    final (a, b) = element.type == ElementType.opamp
+        ? (element.nodes[2], ground)
+        : (element.nodes[0], element.nodes[1]);
     nonCurrentAdj.putIfAbsent(a, () => <_Edge>[]).add(_Edge(element.id, b));
     nonCurrentAdj.putIfAbsent(b, () => <_Edge>[]).add(_Edge(element.id, a));
   }
@@ -182,7 +192,7 @@ Set<String> _bfs(String start, Map<String, List<_Edge>> adj) {
   return visited;
 }
 
-List<String>? _findVoltageSourceLoop(List<Element> elements) {
+List<String>? _findVoltageSourceLoop(List<Element> elements, String ground) {
   final adj = <String, List<_Edge>>{};
   final nodes = <String>[];
   final seenNodes = <String>{};
@@ -191,8 +201,9 @@ List<String>? _findVoltageSourceLoop(List<Element> elements) {
     if (!_isVoltageSource(element.type)) {
       continue;
     }
-    final a = element.nodes[0];
-    final b = element.nodes[1];
+    final (a, b) = element.type == ElementType.opamp
+        ? (element.nodes[2], ground)
+        : (element.nodes[0], element.nodes[1]);
     if (a == b) {
       return [element.id];
     }

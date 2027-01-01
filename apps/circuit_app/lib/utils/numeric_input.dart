@@ -119,7 +119,7 @@ List<UnitOption> unitOptionsForPartType(PartType type) {
     ],
     PartType.vcvs => const [UnitOption(label: 'V/V', factorToBase: 1.0)],
     PartType.cccs => const [UnitOption(label: 'A/A', factorToBase: 1.0)],
-    PartType.gnd => const [],
+    PartType.gnd || PartType.opamp => const [],
   };
 }
 
@@ -157,6 +157,6 @@ List<double> quickPresetsForPartType(PartType type) {
     PartType.vccs ||
     PartType.ccvs ||
     PartType.cccs => const [1, 2, 5, 10],
-    PartType.gnd => const [],
+    PartType.gnd || PartType.opamp => const [],
   };
 }

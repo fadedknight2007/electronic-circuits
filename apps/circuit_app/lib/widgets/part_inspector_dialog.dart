@@ -337,6 +337,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
       PartType.vccs ||
       PartType.ccvs ||
       PartType.cccs => Icons.change_history_rounded,
+      PartType.opamp => Icons.change_history_rounded,
       PartType.gnd => Icons.power_input_rounded,
     };
   }

@@ -3,6 +3,7 @@ import 'dart:collection';
 import '../model/netlist.dart';
 import '../model/query.dart';
 import '../solver/mna.dart';
+import '../solver/validation.dart';
 import 'models.dart';
 
 bool _isVoltageType(ElementType type) =>
@@ -145,15 +146,20 @@ Set<String> _findCccsCycleBreakers(
 
 Explanation explain(Netlist netlist) {
   final solution = solve(netlist);
+  final opampIds = [
+    for (final element in netlist.elements)
+      if (element.type == ElementType.opamp) element.id,
+  ];
+  if (opampIds.isNotEmpty) {
+    throw ExplainNotSupported(opampIds);
+  }
   final ground = netlist.ground;
   final elements = netlist.elements;
   final byId = <String, Element>{for (final e in elements) e.id: e};
 
   final allNodesSet = <String>{ground};
   for (final element in elements) {
-    allNodesSet
-      ..add(element.nodes[0])
-      ..add(element.nodes[1]);
+    allNodesSet.addAll(element.nodes);
   }
   final allNodes = allNodesSet.toList()..sort(_compareNodes);
   final nodeIndex = <String, int>{
@@ -210,6 +216,8 @@ Explanation explain(Netlist netlist) {
       case ElementType.vcvs:
       case ElementType.ccvs:
         return [UnknownCurrent(s, elementId)];
+      case ElementType.opamp:
+        throw StateError('OPAMP is not supported by explain.');
     }
   }
 
@@ -228,6 +236,7 @@ Explanation explain(Netlist netlist) {
       case ElementType.i:
       case ElementType.vccs:
       case ElementType.cccs:
+      case ElementType.opamp:
         throw StateError(element.type.jsonName);
     }
     return Equation(left: left, right: right);

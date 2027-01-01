@@ -10,12 +10,15 @@ enum ElementType {
   vcvs('VCVS', ControlKind.voltage),
   vccs('VCCS', ControlKind.voltage),
   ccvs('CCVS', ControlKind.current),
-  cccs('CCCS', ControlKind.current);
+  cccs('CCCS', ControlKind.current),
+  opamp('OPAMP', ControlKind.none);
 
   const ElementType(this.jsonName, this.controlKind);
 
   final String jsonName;
   final ControlKind controlKind;
+
+  int get nodeCount => this == ElementType.opamp ? 3 : 2;
 
   static ElementType fromJson(Object? value) {
     if (value is String) {
@@ -33,6 +36,9 @@ enum ElementType {
 
 double validateElementValue(ElementType type, double value, String id) {
   final finite = validateFiniteDouble(value, 'value');
+  if (type == ElementType.opamp && finite != 0.0) {
+    throw FormatException('Field "value" must be 0 for OPAMP element "$id".');
+  }
   if (type == ElementType.r && finite <= 0.0) {
     throw FormatException('Field "value" must be > 0 for resistor "$id".');
   }
@@ -207,21 +213,34 @@ class Element {
     required List<String> nodes,
     required this.value,
     required this.control,
-  }) : nodes = List<String>.unmodifiable(_validateNodes(nodes));
+  }) : nodes = List<String>.unmodifiable(_validateNodes(type, nodes));
 
   factory Element.fromJson(Object? json) {
     final map = requireMap(json, 'element');
     final id = requireValidId(requireField(map, 'id'), 'id');
     final type = ElementType.fromJson(requireField(map, 'type'));
     final rawNodes = requireList(requireField(map, 'nodes'), 'nodes');
-    if (rawNodes.length != 2) {
-      throw FormatException('Field "nodes" must have exactly 2 entries.');
+    final expectedNodes = type.nodeCount;
+    if (rawNodes.length != expectedNodes) {
+      throw FormatException(
+        'Field "nodes" must have exactly $expectedNodes entries '
+        'for type "${type.jsonName}".',
+      );
     }
     final nodes = [
-      requireNonEmptyString(rawNodes[0], 'nodes'),
-      requireNonEmptyString(rawNodes[1], 'nodes'),
+      for (final rawNode in rawNodes) requireNonEmptyString(rawNode, 'nodes'),
     ];
-    final value = requireFiniteDouble(requireField(map, 'value'), 'value');
+    final double value;
+    if (type == ElementType.opamp) {
+      if (map.containsKey('value') && map['value'] != null) {
+        throw FormatException(
+          'Field "value" is not allowed for OPAMP element "$id".',
+        );
+      }
+      value = 0.0;
+    } else {
+      value = requireFiniteDouble(requireField(map, 'value'), 'value');
+    }
     final rawControl = map['control'];
     final control = rawControl == null ? null : Control.fromJson(rawControl);
     return Element(
@@ -244,7 +263,7 @@ class Element {
       'id': id,
       'type': type.toJson(),
       'nodes': List<String>.from(nodes),
-      'value': value,
+      if (type != ElementType.opamp) 'value': value,
     };
     if (control != null) {
       json['control'] = control!.toJson();
@@ -252,13 +271,16 @@ class Element {
     return json;
   }
 
-  static List<String> _validateNodes(List<String> nodes) {
-    if (nodes.length != 2) {
-      throw FormatException('Field "nodes" must have exactly 2 entries.');
+  static List<String> _validateNodes(ElementType type, List<String> nodes) {
+    final expectedNodes = type.nodeCount;
+    if (nodes.length != expectedNodes) {
+      throw FormatException(
+        'Field "nodes" must have exactly $expectedNodes entries '
+        'for type "${type.jsonName}".',
+      );
     }
     return [
-      requireNonEmptyString(nodes[0], 'nodes'),
-      requireNonEmptyString(nodes[1], 'nodes'),
+      for (final node in nodes) requireNonEmptyString(node, 'nodes'),
     ];
   }
 
@@ -388,9 +410,7 @@ class Netlist {
     final elementIds = {for (final e in elements) e.id};
     final knownNodes = <String>{ground};
     for (final element in elements) {
-      knownNodes
-        ..add(element.nodes[0])
-        ..add(element.nodes[1]);
+      knownNodes.addAll(element.nodes);
     }
     for (final element in elements) {
       final control = element.control;

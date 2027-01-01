@@ -156,7 +156,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       PartType.vccs ||
       PartType.ccvs ||
       PartType.cccs => (sand, onSand),
-      PartType.gnd => (emphasis, onEmphasis),
+      PartType.gnd || PartType.opamp => (emphasis, onEmphasis),
     };
   }
 

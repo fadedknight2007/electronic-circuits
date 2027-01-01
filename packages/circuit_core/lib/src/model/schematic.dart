@@ -15,6 +15,7 @@ const Map<PartType, List<String>> partPinNames = {
   PartType.ccvs: ['a', 'b'],
   PartType.cccs: ['a', 'b'],
   PartType.gnd: ['g'],
+  PartType.opamp: ['inp', 'inn', 'out'],
 };
 
 enum PartType {
@@ -25,12 +26,15 @@ enum PartType {
   vccs('VCCS', ControlKind.voltage),
   ccvs('CCVS', ControlKind.current),
   cccs('CCCS', ControlKind.current),
-  gnd('GND', ControlKind.none);
+  gnd('GND', ControlKind.none),
+  opamp('OPAMP', ControlKind.none);
 
   const PartType(this.jsonName, this.controlKind);
 
   final String jsonName;
   final ControlKind controlKind;
+
+  bool get hasValue => this != PartType.gnd && this != PartType.opamp;
 
   List<String> get pinNames => List<String>.unmodifiable(partPinNames[this]!);
   int get pinCount => partPinNames[this]!.length;
@@ -64,6 +68,8 @@ enum PartType {
         return ElementType.ccvs;
       case PartType.cccs:
         return ElementType.cccs;
+      case PartType.opamp:
+        return ElementType.opamp;
       case PartType.gnd:
         throw StateError('PartType.gnd does not map to a netlist ElementType.');
     }
@@ -227,9 +233,11 @@ GridPoint _parsePoint(Object? value, String field) {
 }
 
 double? _validatePartValue(PartType type, double? value, String id) {
-  if (type == PartType.gnd) {
+  if (!type.hasValue) {
     if (value != null) {
-      throw FormatException('Field "value" is not allowed for GND part "$id".');
+      throw FormatException(
+        'Field "value" is not allowed for ${type.jsonName} part "$id".',
+      );
     }
     return null;
   }
@@ -327,10 +335,10 @@ class SchematicPart {
     }
     final pins = rawPins.map((pin) => _parsePoint(pin, 'pins')).toList();
     final double? value;
-    if (type == PartType.gnd) {
+    if (!type.hasValue) {
       if (map.containsKey('value') && map['value'] != null) {
         throw FormatException(
-          'Field "value" is not allowed for GND part "$id".',
+          'Field "value" is not allowed for ${type.jsonName} part "$id".',
         );
       }
       value = null;
@@ -489,10 +497,10 @@ class Schematic {
   final List<List<GridPoint>> wires;
   final List<SchematicQuery> queries;
 
-  /// IDs of non-GND parts whose value is `null`, in part order.
+  /// IDs of value-bearing parts whose value is `null`, in part order.
   List<String> get missingValueIds => [
         for (final part in parts)
-          if (part.type != PartType.gnd && part.value == null) part.id,
+          if (part.type.hasValue && part.value == null) part.id,
       ];
 
   /// IDs of dependent sources whose control is `null`, in part order.
@@ -668,13 +676,16 @@ Schematic _migrateSchematicV1(
     final pins = rawPins.map((pin) => _parsePoint(pin, 'pins')).toList();
 
     final double? value;
-    if (type == PartType.gnd) {
+    if (!type.hasValue) {
       if (map.containsKey('value') && map['value'] != null) {
         throw FormatException(
-          'Field "value" is not allowed for GND part "$id".',
+          'Field "value" is not allowed for ${type.jsonName} part "$id".',
         );
       }
       value = null;
+      if (type != PartType.gnd) {
+        elementIds.add(id);
+      }
     } else {
       value = requireFiniteDouble(requireField(map, 'value'), 'value');
       if (type == PartType.r && value <= 0.0) {
