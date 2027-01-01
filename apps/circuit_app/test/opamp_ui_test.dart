@@ -207,15 +207,16 @@ void main() {
       expect(rlWire.from, const GridPoint(10, 4));
       expect(rlWire.to, const GridPoint(9, 4));
 
-      // Ground rail KCL: (1,7)->(4,7) is 1 mA; (6,7)->(4,7) is 5 mA.
+      // Ground rail KCL: 6 mA leaves groundHub at (4,7):
+      // 1 mA toward (1,7) feeding V1, and 5 mA toward (6,7) feeding RL.
       final gndLeft = wc.currentForSegment(
         const GridPoint(1, 7),
         const GridPoint(4, 7),
       );
       expect(gndLeft, isNotNull);
       expect(gndLeft!.current, closeTo(0.001, _tol));
-      expect(gndLeft.from, const GridPoint(1, 7));
-      expect(gndLeft.to, const GridPoint(4, 7));
+      expect(gndLeft.from, const GridPoint(4, 7));
+      expect(gndLeft.to, const GridPoint(1, 7));
 
       final gndRight = wc.currentForSegment(
         const GridPoint(6, 7),
@@ -223,8 +224,8 @@ void main() {
       );
       expect(gndRight, isNotNull);
       expect(gndRight!.current, closeTo(0.005, _tol));
-      expect(gndRight.from, const GridPoint(6, 7));
-      expect(gndRight.to, const GridPoint(4, 7));
+      expect(gndRight.from, const GridPoint(4, 7));
+      expect(gndRight.to, const GridPoint(6, 7));
     });
 
     test('What-If on RF excludes U1 from editable values and keeps I_out/P', () {
