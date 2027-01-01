@@ -481,7 +481,8 @@ void main() {
       );
       expect(() => solve(acNoFreq), throwsA(isA<AcCircuit>()));
       expect(() => solveAc(acNoFreq), throwsA(isA<MissingFrequency>()));
-      expect(() => explain(acNoFreq), throwsA(isA<MissingFrequency>()));
+      expect(() => explain(acNoFreq), throwsA(isA<AcCircuit>()));
+      expect(() => explainAc(acNoFreq), throwsA(isA<MissingFrequency>()));
 
       final dcOnly = Netlist(
         ground: '0',
@@ -526,8 +527,9 @@ void main() {
       );
       expect(
         () => explain(validReactive),
-        throwsA(isA<ReactiveExplainNotSupported>()),
+        throwsA(isA<AcCircuit>()),
       );
+      expect(explainAc(validReactive).steps, isNotEmpty);
     });
   });
 }
