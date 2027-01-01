@@ -470,4 +470,172 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
       ],
     ),
   ),
+  CircuitPreset(
+    id: 'ac_rc_divider',
+    title: 'مدار RC متناوب (فازور و تونن)',
+    description:
+        'تقسیم‌کننده RC در ω = 1000 rad/s؛ ولتاژ خروجی 5 − 5j V و جریان 5 + 5j mA است.',
+    category: 'متناوب (AC)',
+    schematic: Schematic(
+      version: 3,
+      acFrequency: AcFrequency(
+        value: 1000,
+        unit: AcFrequencyUnit.radPerSec,
+      ),
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 3), GridPoint(1, 5)],
+          ac: AcSource(amplitude: 10, phaseDeg: 0),
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(3, 2), GridPoint(5, 2)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'C1',
+          type: PartType.c,
+          pins: const [GridPoint(7, 3), GridPoint(7, 5)],
+          value: 1e-6,
+        ),
+        SchematicPart(
+          id: 'GND',
+          type: PartType.gnd,
+          pins: const [GridPoint(4, 6)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 3), GridPoint(1, 2), GridPoint(3, 2)],
+        [GridPoint(5, 2), GridPoint(7, 2), GridPoint(7, 3)],
+        [
+          GridPoint(1, 5),
+          GridPoint(1, 6),
+          GridPoint(4, 6),
+          GridPoint(7, 6),
+          GridPoint(7, 5),
+        ],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'ac_rlc_series',
+    title: 'تشدید RLC سری (AC)',
+    description:
+        'در ω = 2 rad/s، امپدانس سلف و خازن یکدیگر را خنثی می‌کنند (I = 1∠0° A، PF = 1).',
+    category: 'متناوب (AC)',
+    schematic: Schematic(
+      version: 3,
+      acFrequency: AcFrequency(
+        value: 2,
+        unit: AcFrequencyUnit.radPerSec,
+      ),
+      parts: [
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 3), GridPoint(1, 5)],
+          ac: AcSource(amplitude: 10, phaseDeg: 0),
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 2), GridPoint(4, 2)],
+          value: 10,
+        ),
+        SchematicPart(
+          id: 'L1',
+          type: PartType.l,
+          pins: const [GridPoint(5, 2), GridPoint(7, 2)],
+          value: 1,
+        ),
+        SchematicPart(
+          id: 'C1',
+          type: PartType.c,
+          pins: const [GridPoint(8, 3), GridPoint(8, 5)],
+          value: 0.25,
+        ),
+        SchematicPart(
+          id: 'GND',
+          type: PartType.gnd,
+          pins: const [GridPoint(4, 6)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 3), GridPoint(1, 2), GridPoint(2, 2)],
+        [GridPoint(4, 2), GridPoint(5, 2)],
+        [GridPoint(7, 2), GridPoint(8, 2), GridPoint(8, 3)],
+        [
+          GridPoint(1, 5),
+          GridPoint(1, 6),
+          GridPoint(4, 6),
+          GridPoint(8, 6),
+          GridPoint(8, 5),
+        ],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'ac_active_filter',
+    title: 'فیلتر فعال RC با آپ‌امپ (AC)',
+    description:
+        'فیلتر پایین‌گذر فعال معکوس‌کننده در ω = 1000 rad/s (V_out = −5 + 5j V، I_out = −1 mA).',
+    category: 'متناوب (AC)',
+    schematic: Schematic(
+      version: 3,
+      acFrequency: AcFrequency(
+        value: 1000,
+        unit: AcFrequencyUnit.radPerSec,
+      ),
+      parts: [
+        SchematicPart(
+          id: 'U1',
+          type: PartType.opamp,
+          pins: const [GridPoint(6, 6), GridPoint(6, 4), GridPoint(8, 5)],
+        ),
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 5), GridPoint(1, 7)],
+          ac: AcSource(amplitude: 1, phaseDeg: 0),
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 4), GridPoint(4, 4)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'RF',
+          type: PartType.r,
+          pins: const [GridPoint(6, 2), GridPoint(8, 2)],
+          value: 10000,
+        ),
+        SchematicPart(
+          id: 'CF',
+          type: PartType.c,
+          pins: const [GridPoint(6, 0), GridPoint(8, 0)],
+          value: 1e-7,
+        ),
+        SchematicPart(
+          id: 'GND',
+          type: PartType.gnd,
+          pins: const [GridPoint(4, 8)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 5), GridPoint(1, 4), GridPoint(2, 4)],
+        [GridPoint(4, 4), GridPoint(5, 4), GridPoint(6, 4)],
+        [GridPoint(5, 4), GridPoint(5, 2), GridPoint(6, 2)],
+        [GridPoint(5, 2), GridPoint(5, 0), GridPoint(6, 0)],
+        [GridPoint(8, 0), GridPoint(9, 0), GridPoint(9, 2), GridPoint(8, 2)],
+        [GridPoint(9, 2), GridPoint(9, 5), GridPoint(8, 5)],
+        [GridPoint(6, 6), GridPoint(6, 8)],
+        [GridPoint(1, 7), GridPoint(1, 8)],
+        [GridPoint(1, 8), GridPoint(4, 8), GridPoint(6, 8)],
+      ],
+    ),
+  ),
 ]);

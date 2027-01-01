@@ -14,12 +14,36 @@ void main() {
         isTrue,
         reason: '${preset.id} failed: ${result.errorTitle} - ${result.errorMessage}',
       );
-      expect(
-        result.isPowerBalanced,
-        isTrue,
-        reason: '${preset.id} power not balanced: sum=${result.totalPower}',
-      );
-      expect(result.explanation!.steps, isNotEmpty);
+      if (result.mode == AnalysisMode.ac) {
+        expect(result.acSolution, isNotNull, reason: '${preset.id} acSolution');
+        expect(
+          result.acExplanation!.steps,
+          isNotEmpty,
+          reason: '${preset.id} acExplanation steps',
+        );
+        expect(
+          result.totalComplexPower.re.abs(),
+          lessThan(1e-9),
+          reason: '${preset.id} ΣP=${result.totalComplexPower.re}',
+        );
+        expect(
+          result.totalComplexPower.im.abs(),
+          lessThan(1e-9),
+          reason: '${preset.id} ΣQ=${result.totalComplexPower.im}',
+        );
+        expect(
+          result.isAcPowerBalanced,
+          isTrue,
+          reason: '${preset.id} AC power not balanced',
+        );
+      } else {
+        expect(
+          result.isPowerBalanced,
+          isTrue,
+          reason: '${preset.id} power not balanced: sum=${result.totalPower}',
+        );
+        expect(result.explanation!.steps, isNotEmpty);
+      }
 
       // JSON round-trip sanity check
       final restored = Schematic.fromJson(preset.schematic.toJson());
