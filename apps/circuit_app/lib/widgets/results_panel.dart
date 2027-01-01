@@ -101,6 +101,12 @@ class ResultsPanel extends StatelessWidget {
               totalAbsorbed: totalAbsorbed,
               totalSupplied: totalSupplied,
             ),
+            if (analysis.positiveFeedbackIds.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              _PositiveFeedbackWarningCard(
+                opampIds: analysis.positiveFeedbackIds.toList()..sort(),
+              ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             Text(
               'ولتاژ گره‌ها',
@@ -346,10 +352,15 @@ class _BranchCard extends StatelessWidget {
                 children: [
                   if (voltage != null)
                     _QuantityChip(
-                      label: 'V',
+                      label: element.type == core.ElementType.opamp
+                          ? 'V_out'
+                          : 'V',
                       valueText: formatVoltage(voltage),
                     ),
-                  _QuantityChip(label: 'I', valueText: formatCurrent(current)),
+                  _QuantityChip(
+                    label: element.type == core.ElementType.opamp ? 'I_out' : 'I',
+                    valueText: formatCurrent(current),
+                  ),
                   _QuantityChip(label: 'P', valueText: formatPower(power)),
                 ],
               ),
@@ -507,7 +518,11 @@ class _BranchTable extends StatelessWidget {
           Directionality(
             textDirection: TextDirection.ltr,
             child: Text(
-              voltage != null ? formatVoltage(voltage) : '—',
+              voltage != null
+                  ? (element.type == core.ElementType.opamp
+                        ? 'V_out ${formatVoltage(voltage)}'
+                        : formatVoltage(voltage))
+                  : '—',
               style: engineeringTextStyle(fontSize: 12, color: tokens.ink),
             ),
           ),
@@ -588,6 +603,43 @@ core.PartType _partTypeFromElementType(core.ElementType type) {
     core.ElementType.cccs => core.PartType.cccs,
     core.ElementType.opamp => core.PartType.opamp,
   };
+}
+
+class _PositiveFeedbackWarningCard extends StatelessWidget {
+  const _PositiveFeedbackWarningCard({required this.opampIds});
+
+  final List<String> opampIds;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Container(
+      key: const Key('positive_feedback_warning_card'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: tokens.warningContainer,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: tokens.warning.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 20, color: tokens.warning),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'هشدار: فیدبک مثبت برای ${opampIds.join('، ')} تشخیص داده شد؛ این جواب ریاضی در مدار واقعی پایدار نیست.',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.warning,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _NodeVoltageChip extends StatelessWidget {

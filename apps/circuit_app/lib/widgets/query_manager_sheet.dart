@@ -76,7 +76,7 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
       }
       if (p.type != PartType.gnd) {
         elements.add(p.id);
-        if (p.type.pinNames.length >= 2) {
+        if (p.type != PartType.opamp && p.type.pinNames.length >= 2) {
           twoPin.add(p);
         }
       }
@@ -503,7 +503,7 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
-                            formatPinRef(ref),
+                            formatPinPickerLabel(widget.schematic, ref),
                             style: engineeringTextStyle(fontSize: 12.5),
                           ),
                         ),
@@ -531,7 +531,7 @@ class _QueryManagerSheetState extends State<_QueryManagerSheet> {
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
-                            formatPinRef(ref),
+                            formatPinPickerLabel(widget.schematic, ref),
                             style: engineeringTextStyle(fontSize: 12.5),
                           ),
                         ),

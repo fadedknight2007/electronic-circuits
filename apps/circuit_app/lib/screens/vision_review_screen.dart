@@ -185,6 +185,13 @@ class _VisionReviewScreenState extends State<VisionReviewScreen> {
         });
       case SwapPinsAction(:final partId):
         _flipPolarity(partId);
+      case RotateOpampAction(:final partId):
+        setState(() {
+          _draftSchematic = SchematicEditor.rotateOpamp(
+            _draftSchematic,
+            partId,
+          );
+        });
       case DeletePartAction(:final partId):
         await _deletePartCascade(partId);
     }

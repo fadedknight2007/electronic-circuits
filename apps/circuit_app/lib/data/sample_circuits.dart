@@ -359,4 +359,115 @@ final List<CircuitPreset> sampleCircuits = List.unmodifiable([
       ],
     ),
   ),
+  CircuitPreset(
+    id: 'opamp_inverting',
+    title: 'تقویت‌کننده معکوس‌کننده (آپ‌امپ)',
+    description:
+        'تقویت‌کننده معکوس‌کننده ایده‌آل با بهره −۱۰ (V_out = −10 V, I_out = −6 mA).',
+    category: 'آپ‌امپ',
+    schematic: Schematic(
+      version: 2,
+      parts: [
+        SchematicPart(
+          id: 'U1',
+          type: PartType.opamp,
+          pins: const [GridPoint(6, 5), GridPoint(6, 3), GridPoint(8, 4)],
+        ),
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 4), GridPoint(1, 6)],
+          value: 1,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(2, 3), GridPoint(4, 3)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'RF',
+          type: PartType.r,
+          pins: const [GridPoint(6, 1), GridPoint(8, 1)],
+          value: 10000,
+        ),
+        SchematicPart(
+          id: 'RL',
+          type: PartType.r,
+          pins: const [GridPoint(10, 5), GridPoint(10, 7)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'GND',
+          type: PartType.gnd,
+          pins: const [GridPoint(4, 7)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 4), GridPoint(1, 3), GridPoint(2, 3)],
+        [GridPoint(4, 3), GridPoint(5, 3), GridPoint(6, 3)],
+        [GridPoint(5, 3), GridPoint(5, 1), GridPoint(6, 1)],
+        [GridPoint(8, 1), GridPoint(9, 1), GridPoint(9, 4), GridPoint(8, 4)],
+        [GridPoint(9, 4), GridPoint(10, 4), GridPoint(10, 5)],
+        [GridPoint(6, 5), GridPoint(6, 7)],
+        [GridPoint(1, 6), GridPoint(1, 7)],
+        [GridPoint(1, 7), GridPoint(10, 7)],
+      ],
+    ),
+  ),
+  CircuitPreset(
+    id: 'opamp_noninverting',
+    title: 'تقویت‌کننده غیرمعکوس‌کننده (آپ‌امپ)',
+    description:
+        'تقویت‌کننده غیرمعکوس‌کننده ایده‌آل با بهره +۴ (V_out = 8 V, I_out = 6 mA).',
+    category: 'آپ‌امپ',
+    schematic: Schematic(
+      version: 2,
+      parts: [
+        SchematicPart(
+          id: 'U1',
+          type: PartType.opamp,
+          pins: const [GridPoint(6, 3), GridPoint(6, 5), GridPoint(8, 4)],
+        ),
+        SchematicPart(
+          id: 'V1',
+          type: PartType.v,
+          pins: const [GridPoint(1, 4), GridPoint(1, 6)],
+          value: 2,
+        ),
+        SchematicPart(
+          id: 'R1',
+          type: PartType.r,
+          pins: const [GridPoint(6, 6), GridPoint(6, 8)],
+          value: 1000,
+        ),
+        SchematicPart(
+          id: 'RF',
+          type: PartType.r,
+          pins: const [GridPoint(6, 6), GridPoint(8, 6)],
+          value: 3000,
+        ),
+        SchematicPart(
+          id: 'RL',
+          type: PartType.r,
+          pins: const [GridPoint(10, 5), GridPoint(10, 7)],
+          value: 2000,
+        ),
+        SchematicPart(
+          id: 'GND',
+          type: PartType.gnd,
+          pins: const [GridPoint(4, 8)],
+        ),
+      ],
+      wires: const [
+        [GridPoint(1, 4), GridPoint(1, 3), GridPoint(6, 3)],
+        [GridPoint(6, 5), GridPoint(6, 6)],
+        [GridPoint(8, 6), GridPoint(9, 6), GridPoint(9, 4), GridPoint(8, 4)],
+        [GridPoint(9, 4), GridPoint(10, 4), GridPoint(10, 5)],
+        [GridPoint(10, 7), GridPoint(10, 8)],
+        [GridPoint(1, 6), GridPoint(1, 8)],
+        [GridPoint(1, 8), GridPoint(10, 8)],
+      ],
+    ),
+  ),
 ]);
