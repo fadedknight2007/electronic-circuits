@@ -192,8 +192,8 @@ class _AcFrequencyDialogState extends State<_AcFrequencyDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(
-                builder: (context, fieldConstraints) {
+              Builder(
+                builder: (context) {
                   final textField = Directionality(
                     textDirection: TextDirection.ltr,
                     child: TextField(
@@ -252,7 +252,7 @@ class _AcFrequencyDialogState extends State<_AcFrequencyDialog> {
                       },
                     ),
                   );
-                  if (fieldConstraints.maxWidth < 260) {
+                  if (MediaQuery.sizeOf(context).width < 420) {
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
