@@ -103,7 +103,10 @@ void main() {
     const geometry = GridGeometry.unbounded();
 
     // Tap halfway between (5,1) and (7,1) — on the wire connecting R1.b and R2.a.
-    final midScene = Offset(6.0 * geometry.cellSize, 1.0 * geometry.cellSize);
+    final midScene = Offset(
+      geometry.origin.dx + 6.0 * geometry.cellSize,
+      geometry.origin.dy + 1.0 * geometry.cellSize,
+    );
     final wireAnchor = findNearestProbeAnchor(
       schematic: schematic,
       conversion: conv,
@@ -260,13 +263,13 @@ void main() {
       expect(analysis.isValid, isTrue);
       expect(analysis.solution!.elementCurrents['R1']!, closeTo(0.01, 1e-6));
 
-      // Unbounded geometry keeps origin fixed at (0,0) with no clamping.
+      // Unbounded geometry keeps origin fixed at (56,56) with no clamping.
       const geom = GridGeometry.unbounded();
       expect(
-        geom.snapToGrid(const Offset(-280, -224)),
+        geom.snapToGrid(const Offset(56 - 280, 56 - 224)),
         equals(const core.GridPoint(-5, -4)),
       );
-      expect(geom.toOffset(const core.GridPoint(0, 0)), equals(Offset.zero));
+      expect(geom.toOffset(const core.GridPoint(0, 0)), equals(geom.origin));
 
       // Empty schematic content bounds is a compact 6x4 frame.
       final emptyBounds = SchematicPainter.computeContentBounds(

@@ -18,7 +18,7 @@ class GridGeometry {
   /// negative and large positive coordinates without shifting existing parts.
   const GridGeometry.unbounded({
     this.cellSize = 56.0,
-    this.origin = Offset.zero,
+    this.origin = const Offset(56, 56),
   }) : minX = 0,
        maxX = 12,
        minY = 0,

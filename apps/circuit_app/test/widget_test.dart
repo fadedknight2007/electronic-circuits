@@ -11,6 +11,7 @@ import 'package:circuit_app/utils/typography.dart';
 import 'package:circuit_app/widgets/ask_panel.dart';
 import 'package:circuit_app/widgets/auxiliary_explain_sheet.dart';
 import 'package:circuit_app/widgets/results_panel.dart';
+import 'package:circuit_app/widgets/schematic_canvas.dart';
 import 'package:circuit_app/widgets/schematic_painter.dart';
 import 'package:circuit_core/circuit_core.dart' as core;
 import 'package:flutter/foundation.dart' show LicenseRegistry;
@@ -486,10 +487,8 @@ void main() {
   testWidgets('Reference arrow toggle works on desktop and mobile layouts', (
     WidgetTester tester,
   ) async {
-    SchematicPainter currentPainter() {
-      final paints = tester.widgetList<CustomPaint>(find.byType(CustomPaint));
-      return paints.map((w) => w.painter).whereType<SchematicPainter>().single;
-    }
+    SchematicCanvas currentCanvas() =>
+        tester.widget<SchematicCanvas>(find.byType(SchematicCanvas));
 
     // Desktop drawer toggle
     tester.view.physicalSize = const Size(1280, 800);
@@ -500,21 +499,21 @@ void main() {
     await tester.pumpWidget(const CircuitApp());
     await tester.pumpAndSettle();
 
-    expect(currentPainter().showReferenceArrows, isTrue);
+    expect(currentCanvas().showReferenceArrows, isTrue);
     await toggleReferenceArrowsFromDrawer(tester, currentlyShown: true);
-    expect(currentPainter().showReferenceArrows, isFalse);
+    expect(currentCanvas().showReferenceArrows, isFalse);
     await toggleReferenceArrowsFromDrawer(tester, currentlyShown: false);
-    expect(currentPainter().showReferenceArrows, isTrue);
+    expect(currentCanvas().showReferenceArrows, isTrue);
 
     // Mobile drawer toggle
     tester.view.physicalSize = const Size(360, 800);
     await tester.pumpAndSettle();
 
     await toggleReferenceArrowsFromDrawer(tester, currentlyShown: true);
-    expect(currentPainter().showReferenceArrows, isFalse);
+    expect(currentCanvas().showReferenceArrows, isFalse);
 
     await toggleReferenceArrowsFromDrawer(tester, currentlyShown: false);
-    expect(currentPainter().showReferenceArrows, isTrue);
+    expect(currentCanvas().showReferenceArrows, isTrue);
   });
 
   testWidgets(

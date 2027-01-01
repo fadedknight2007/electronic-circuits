@@ -282,6 +282,14 @@ class SchematicPainter extends CustomPainter {
     bool showReferenceArrows = true,
   }) {
     if (schematic.parts.isEmpty && schematic.wires.isEmpty) {
+      if (!geometry.clampToBounds) {
+        return Rect.fromLTWH(
+          geometry.origin.dx,
+          geometry.origin.dy,
+          geometry.cellSize * 6,
+          geometry.cellSize * 4,
+        );
+      }
       return Offset.zero & geometry.canvasSize;
     }
 

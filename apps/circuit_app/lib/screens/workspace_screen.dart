@@ -1115,7 +1115,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           );
           _mmTappedPart = null;
           _mmIsWireTap = true;
-          _mmWireMarkerOffset = Offset(gx * 56.0, gy * 56.0);
+          _mmWireMarkerOffset = Offset(56.0 + gx * 56.0, 56.0 + gy * 56.0);
           _mmTappedWireCurrent = wc.currentAtPointOnSegment(
             wireSegA,
             wireSegB,
@@ -1373,7 +1373,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                           customBorder: const StadiumBorder(),
                           onTap: () => setState(() => _wideTabIndex = idx),
                           child: Container(
-                            constraints: const BoxConstraints(minHeight: 44),
+                            constraints: const BoxConstraints(minHeight: 48),
                             alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(horizontal: 6),
                             child: FittedBox(
