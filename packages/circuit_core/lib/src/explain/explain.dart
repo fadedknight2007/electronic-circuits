@@ -2,7 +2,6 @@ import 'dart:collection';
 
 import '../model/netlist.dart';
 import '../model/query.dart';
-import '../solver/ac_mna.dart';
 import '../solver/mna.dart';
 import '../solver/validation.dart';
 import 'models.dart';
@@ -11,6 +10,9 @@ bool _isVoltageType(ElementType type) =>
     type == ElementType.v ||
     type == ElementType.vcvs ||
     type == ElementType.ccvs;
+
+bool _isDcVoltageType(ElementType type) =>
+    _isVoltageType(type) || type == ElementType.l;
 
 bool _isDependent(ElementType type) =>
     type == ElementType.vcvs ||
@@ -90,7 +92,7 @@ Set<String> _findVoltageSourcesWithUnknownCurrent(
   while (queue.isNotEmpty) {
     final id = queue.removeFirst();
     final element = byId[id]!;
-    if (_isVoltageType(element.type)) {
+    if (_isDcVoltageType(element.type)) {
       result.add(id);
     } else if (element.type == ElementType.cccs) {
       final ref = element.control!.current!;
@@ -186,22 +188,6 @@ List<String> _findControlledOpampIds(
 }
 
 Explanation explain(Netlist netlist) {
-  final reactiveIds = [
-    for (final element in netlist.elements)
-      if (element.type == ElementType.c ||
-          element.type == ElementType.l ||
-          element.ac != null)
-        element.id,
-  ];
-  if (reactiveIds.isNotEmpty) {
-    final hasAcSource = netlist.elements.any((e) => e.ac != null);
-    if (hasAcSource) {
-      solveAc(netlist);
-    } else {
-      solve(netlist);
-    }
-    throw ReactiveExplainNotSupported(reactiveIds);
-  }
   final solution = solve(netlist);
   final ground = netlist.ground;
   final elements = netlist.elements;
@@ -270,12 +256,12 @@ Explanation explain(Netlist netlist) {
       case ElementType.v:
       case ElementType.vcvs:
       case ElementType.ccvs:
+      case ElementType.l:
         return [UnknownCurrent(s, elementId)];
+      case ElementType.c:
+        return const [Constant(0.0)];
       case ElementType.opamp:
         throw StateError('OPAMP is not supported by explain.');
-      case ElementType.c:
-      case ElementType.l:
-        throw StateError('${element.type.jsonName} is not supported by explain.');
     }
   }
 
@@ -302,10 +288,10 @@ Explanation explain(Netlist netlist) {
     return Equation(left: left, right: right);
   }
 
-  // Group nodes joined by voltage-type elements not in S.
+  // Group nodes joined by DC voltage-type elements (including L) not in S.
   final uf = _UnionFind(allNodes.length);
   for (final element in elements) {
-    if (_isVoltageType(element.type) &&
+    if (_isDcVoltageType(element.type) &&
         !unknownVoltageSources.contains(element.id)) {
       uf.union(nodeIndex[element.nodes[0]]!, nodeIndex[element.nodes[1]]!);
     }
@@ -345,15 +331,54 @@ Explanation explain(Netlist netlist) {
     ),
   );
 
-  // 2. knownVoltages (nodes tied to ground via independent V not in S)
+  // 1b. dcSteadyState (only when C or L is present in DC)
+  final reactiveElements = <Element>[
+    for (final e in elements)
+      if (e.type == ElementType.c || e.type == ElementType.l) e,
+  ];
+  final inductorEquations = <Equation>[];
+  if (reactiveElements.isNotEmpty) {
+    final steadyNodes = <String>{};
+    final steadyEquations = <Equation>[];
+    for (final element in reactiveElements) {
+      steadyNodes.addAll(element.nodes);
+      if (element.type == ElementType.c) {
+        steadyEquations.add(
+          Equation(
+            left: [UnknownCurrent(1.0, element.id)],
+            right: const [Constant(0.0)],
+          ),
+        );
+      } else {
+        final eq = Equation(
+          left: voltageDiffTerms(element.nodes[0], element.nodes[1], 1.0),
+          right: const [Constant(0.0)],
+        );
+        steadyEquations.add(eq);
+        inductorEquations.add(eq);
+      }
+    }
+    final orderedSteadyNodes = steadyNodes.toList()..sort(_compareNodes);
+    steps.add(
+      ExplainStep(
+        kind: StepKind.dcSteadyState,
+        nodes: orderedSteadyNodes,
+        elements: [for (final e in reactiveElements) e.id],
+        equations: steadyEquations,
+      ),
+    );
+  }
+
+  // 2. knownVoltages (nodes tied to ground via independent V or L not in S)
   final vAdj = <String, List<(String, double, String)>>{};
   for (final element in elements) {
-    if (element.type == ElementType.v &&
+    if ((element.type == ElementType.v || element.type == ElementType.l) &&
         !unknownVoltageSources.contains(element.id)) {
       final a = element.nodes[0];
       final b = element.nodes[1];
-      vAdj.putIfAbsent(b, () => []).add((a, element.value, element.id));
-      vAdj.putIfAbsent(a, () => []).add((b, -element.value, element.id));
+      final delta = element.type == ElementType.l ? 0.0 : element.value;
+      vAdj.putIfAbsent(b, () => []).add((a, delta, element.id));
+      vAdj.putIfAbsent(a, () => []).add((b, -delta, element.id));
     }
   }
   final knownValues = <String, double>{ground: 0.0};
@@ -456,7 +481,7 @@ Explanation explain(Netlist netlist) {
     final groupSet = group.toSet();
     final internalElements = <Element>[
       for (final e in elements)
-        if (_isVoltageType(e.type) &&
+        if (_isDcVoltageType(e.type) &&
             !unknownVoltageSources.contains(e.id) &&
             groupSet.contains(e.nodes[0]) &&
             groupSet.contains(e.nodes[1]))
@@ -478,7 +503,7 @@ Explanation explain(Netlist netlist) {
     final terms = <Term>[];
     final boundaryElements = <String>[];
     for (final element in elements) {
-      if (element.type == ElementType.opamp) {
+      if (element.type == ElementType.opamp || element.type == ElementType.c) {
         continue;
       }
       final aIn = groupSet.contains(element.nodes[0]);
@@ -534,6 +559,7 @@ Explanation explain(Netlist netlist) {
   ];
   final systemEquations = <Equation>[
     ...opampIdealEquations,
+    ...inductorEquations,
     ...kclEquations,
     ...constraintEquations,
     ...cycleEquations,

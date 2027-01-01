@@ -3,6 +3,7 @@ import '../model/solution.dart';
 
 enum StepKind {
   reference,
+  dcSteadyState,
   knownVoltages,
   controlVariables,
   opampIdeal,

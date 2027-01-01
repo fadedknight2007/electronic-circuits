@@ -116,15 +116,6 @@ final class MixedSources extends CircuitError {
         );
 }
 
-final class ReactiveExplainNotSupported extends CircuitError {
-  ReactiveExplainNotSupported(List<String> ids)
-      : super(
-          'Step-by-step explanation is not yet supported for reactive or AC '
-          'circuit element(s): ${ids.join(', ')}.',
-          ids,
-        );
-}
-
 bool _isVoltageSource(ElementType type, {required bool isAc}) =>
     type == ElementType.v ||
     type == ElementType.vcvs ||
