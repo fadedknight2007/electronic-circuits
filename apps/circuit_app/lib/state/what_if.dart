@@ -22,6 +22,8 @@ double normalizeWhatIfZero(double value) {
 String whatIfValueLabel(PartType type) {
   return switch (type) {
     PartType.r => 'مقاومت',
+    PartType.c => 'ظرفیت خازن',
+    PartType.l => 'اندوکتانس سلف',
     PartType.v => 'ولتاژ',
     PartType.i => 'جریان',
     PartType.vcvs || PartType.vccs || PartType.ccvs || PartType.cccs => 'بهره',
@@ -310,6 +312,7 @@ Schematic applyWhatIfOverrides(
             pins: part.pins,
             value: overrides[part.id],
             control: part.control,
+            ac: part.ac,
             confidence: part.confidence,
           )
         else
@@ -317,6 +320,7 @@ Schematic applyWhatIfOverrides(
     ],
     wires: baseline.wires,
     queries: baseline.queries,
+    acFrequency: baseline.acFrequency,
   );
 }
 

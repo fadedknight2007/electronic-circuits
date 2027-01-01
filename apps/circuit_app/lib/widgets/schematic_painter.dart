@@ -796,7 +796,7 @@ class SchematicPainter extends CustomPainter {
     final isSelected = part.id == selectedPartId;
     final isHighlighted = highlightedPartIds.contains(part.id);
     final isError = errorIds.contains(part.id);
-    final isMissingValue = part.type.hasValue && part.value == null;
+    final isMissingValue = part.isMissingValue;
     final isMissingControl =
         part.type.controlKind != ControlKind.none && part.control == null;
     final isIncomplete = isMissingValue || isMissingControl;
@@ -855,7 +855,7 @@ class SchematicPainter extends CustomPainter {
 
     final halfBody = math.min(24.0, dist * 0.36);
     final halfSymbol = switch (part.type) {
-      PartType.r => halfBody,
+      PartType.r || PartType.c || PartType.l => halfBody,
       PartType.v || PartType.i => 20.0,
       PartType.vcvs || PartType.ccvs || PartType.vccs || PartType.cccs => 22.0,
       PartType.gnd || PartType.opamp => 0.0,
@@ -880,6 +880,8 @@ class SchematicPainter extends CustomPainter {
 
     switch (part.type) {
       case PartType.r:
+      case PartType.c:
+      case PartType.l:
         _drawResistorBody(canvas, halfBody, bodyPaint);
       case PartType.v:
         _drawCircleSource(

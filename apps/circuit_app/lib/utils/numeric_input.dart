@@ -102,6 +102,18 @@ List<UnitOption> unitOptionsForPartType(PartType type) {
       UnitOption(label: 'kΩ', factorToBase: 1e3),
       UnitOption(label: 'MΩ', factorToBase: 1e6),
     ],
+    PartType.c => const [
+      UnitOption(label: 'pF', factorToBase: 1e-12),
+      UnitOption(label: 'nF', factorToBase: 1e-9),
+      UnitOption(label: 'µF', factorToBase: 1e-6),
+      UnitOption(label: 'mF', factorToBase: 1e-3),
+      UnitOption(label: 'F', factorToBase: 1.0),
+    ],
+    PartType.l => const [
+      UnitOption(label: 'µH', factorToBase: 1e-6),
+      UnitOption(label: 'mH', factorToBase: 1e-3),
+      UnitOption(label: 'H', factorToBase: 1.0),
+    ],
     PartType.v => const [
       UnitOption(label: 'mV', factorToBase: 1e-3),
       UnitOption(label: 'V', factorToBase: 1.0),
@@ -151,6 +163,8 @@ UnitOption pickInitialUnit(PartType type, double? value) {
 List<double> quickPresetsForPartType(PartType type) {
   return switch (type) {
     PartType.r => const [1, 2, 5, 10, 100],
+    PartType.c => const [1, 10, 100],
+    PartType.l => const [1, 10, 100],
     PartType.v => const [5, 9, 12, 24],
     PartType.i => const [1, 2, 5, 10],
     PartType.vcvs ||

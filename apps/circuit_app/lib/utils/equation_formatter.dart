@@ -74,6 +74,10 @@ String formatPartUnit(PartType type) {
   switch (type) {
     case PartType.r:
       return 'Ω';
+    case PartType.c:
+      return 'F';
+    case PartType.l:
+      return 'H';
     case PartType.v:
       return 'V';
     case PartType.i:
@@ -98,6 +102,10 @@ String formatPartValue(PartType type, double? value) {
   switch (type) {
     case PartType.r:
       return formatResistance(value);
+    case PartType.c:
+      return formatEngineering(value, 'F');
+    case PartType.l:
+      return formatEngineering(value, 'H');
     case PartType.v:
       return formatVoltage(value);
     case PartType.i:
@@ -260,6 +268,10 @@ String partTypeLabel(PartType type) {
   switch (type) {
     case PartType.r:
       return 'مقاومت (R)';
+    case PartType.c:
+      return 'خازن (C)';
+    case PartType.l:
+      return 'سلف (L)';
     case PartType.v:
       return 'منبع ولتاژ (V)';
     case PartType.i:
@@ -283,6 +295,10 @@ String partTypeShortLabel(PartType type) {
   switch (type) {
     case PartType.r:
       return 'مقاومت';
+    case PartType.c:
+      return 'خازن';
+    case PartType.l:
+      return 'سلف';
     case PartType.v:
       return 'منبع V';
     case PartType.i:
@@ -441,6 +457,52 @@ String formatSchematicQuery(SchematicQuery query) {
       title: 'ماتریس مدار منفرد است',
       message:
           'دستگاه معادلات پاسخ یکتایی ندارد (مقادیر یا ضرایب منابع وابسته را بررسی کنید).',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is AcCircuit) {
+    return (
+      title: 'مدار متناوب (AC) است',
+      message:
+          'تحلیلگر DC نمی‌تواند مداری با منبع AC را حل کند.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is CapacitorCutset) {
+    return (
+      title: 'برش خازنی در DC',
+      message:
+          'ولتاژ بخشی از مدار که در DC تنها با خازن به زمین وصل است بدون بار اولیه نامعین است.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is NoAcSource) {
+    return (
+      title: 'منبع AC یافت نشد',
+      message: 'تحلیل AC نیازمند حداقل یک منبع متناوب (AC) است.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is MissingFrequency) {
+    return (
+      title: 'فرکانس مدار مشخص نشده است',
+      message: 'برای تحلیل AC، مقدار و واحد فرکانس (Hz یا rad/s) باید مشخص شود.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is MixedSources) {
+    return (
+      title: 'ترکیب منابع DC و AC',
+      message:
+          'منبع مستقل DC غیرصفر در کنار منبع AC در تحلیل تک‌فرکانسه مجاز نیست.',
+      involvedIds: error.involvedIds,
+    );
+  }
+  if (error is ReactiveExplainNotSupported) {
+    return (
+      title: 'توضیح گام‌به‌گام پشتیبانی نمی‌شود',
+      message:
+          'تولید توضیح گام‌به‌گام برای مدارهای دارای خازن، سلف یا منبع AC هنوز پشتیبانی نمی‌شود.',
       involvedIds: error.involvedIds,
     );
   }

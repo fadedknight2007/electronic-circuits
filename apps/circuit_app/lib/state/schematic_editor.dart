@@ -48,6 +48,10 @@ class SchematicEditor {
         return 'F';
       case PartType.opamp:
         return 'U';
+      case PartType.c:
+        return 'C';
+      case PartType.l:
+        return 'L';
       case PartType.gnd:
         return 'GND';
     }
@@ -81,6 +85,10 @@ class SchematicEditor {
         return 2;
       case PartType.opamp:
         return null;
+      case PartType.c:
+        return 1e-6;
+      case PartType.l:
+        return 1e-3;
       case PartType.gnd:
         return null;
     }
@@ -127,6 +135,7 @@ class SchematicEditor {
     required List<GridPoint> pins,
     double? value,
     SchematicControl? control,
+    AcSource? ac,
     bool allowNullValue = false,
   }) {
     final id = generatePartId(schematic, type);
@@ -138,7 +147,7 @@ class SchematicEditor {
     }
 
     final double? resolvedValue;
-    if (!type.hasValue) {
+    if (!type.hasValue || ac != null) {
       resolvedValue = null;
     } else if (value != null) {
       resolvedValue = value;
@@ -154,14 +163,16 @@ class SchematicEditor {
       pins: pins,
       value: resolvedValue,
       control: resolvedControl,
+      ac: ac,
     );
 
     return (
       schematic: Schematic(
-        version: 2,
+        version: schematic.version,
         parts: [...schematic.parts, part],
         wires: schematic.wires,
         queries: schematic.queries,
+        acFrequency: schematic.acFrequency,
       ),
       part: part,
     );
@@ -376,6 +387,7 @@ class SchematicEditor {
         parts: schematic.parts,
         wires: nextWires,
         queries: schematic.queries,
+        acFrequency: schematic.acFrequency,
       ),
       blockedByJunction: false,
     );
@@ -462,10 +474,11 @@ class SchematicEditor {
       throw FormatException('المان "$partId" در پرسش‌های مدار استفاده می‌شود.');
     }
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts.where((p) => p.id != partId).toList(),
       wires: schematic.wires,
       queries: schematic.queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -474,24 +487,26 @@ class SchematicEditor {
   static Schematic removePartCascade(Schematic schematic, String partId) {
     final removed = _collectCascadedPartIds(schematic, partId);
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts.where((p) => !removed.contains(p.id)).toList(),
       wires: schematic.wires,
       queries: schematic.queries
           .where((q) => !_queryReferencesAny(q, removed))
           .toList(),
+      acFrequency: schematic.acFrequency,
     );
   }
 
   static Schematic updatePart(Schematic schematic, SchematicPart updated) {
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: [
         for (final p in schematic.parts)
           if (p.id == updated.id) updated else p,
       ],
       wires: schematic.wires,
       queries: schematic.queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -518,7 +533,7 @@ class SchematicEditor {
   /// pin positions.
   static Schematic rotateOpamp(Schematic schematic, String partId) {
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: [
         for (final p in schematic.parts)
           if (p.id == partId && p.type == PartType.opamp)
@@ -528,6 +543,7 @@ class SchematicEditor {
       ],
       wires: schematic.wires,
       queries: schematic.queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -562,7 +578,7 @@ class SchematicEditor {
 
   static Schematic swapPartPins(Schematic schematic, String partId) {
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: [
         for (final p in schematic.parts)
           if (p.id == partId && p.type == PartType.opamp)
@@ -572,6 +588,7 @@ class SchematicEditor {
               pins: [p.pins[1], p.pins[0], p.pins[2]],
               value: p.value,
               control: p.control,
+              ac: p.ac,
               confidence: p.confidence,
             )
           else if (p.id == partId && p.type.pinCount == 2)
@@ -581,6 +598,7 @@ class SchematicEditor {
               pins: [p.pins[1], p.pins[0]],
               value: p.value,
               control: p.control,
+              ac: p.ac,
               confidence: p.confidence,
             )
           else
@@ -588,16 +606,18 @@ class SchematicEditor {
       ],
       wires: schematic.wires,
       queries: schematic.queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 
   static Schematic addWire(Schematic schematic, List<GridPoint> path) {
     if (path.length < 2) return schematic;
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts,
       wires: [...schematic.wires, path],
       queries: schematic.queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -605,19 +625,21 @@ class SchematicEditor {
     if (index < 0 || index >= schematic.wires.length) return schematic;
     final next = List<List<GridPoint>>.from(schematic.wires)..removeAt(index);
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts,
       wires: next,
       queries: schematic.queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 
   static Schematic addQuery(Schematic schematic, SchematicQuery query) {
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts,
       wires: schematic.wires,
       queries: [...schematic.queries, query],
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -630,10 +652,11 @@ class SchematicEditor {
     final next = List<SchematicQuery>.from(schematic.queries);
     next[index] = query;
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts,
       wires: schematic.wires,
       queries: next,
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -641,10 +664,11 @@ class SchematicEditor {
     if (index < 0 || index >= schematic.queries.length) return schematic;
     final next = List<SchematicQuery>.from(schematic.queries)..removeAt(index);
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts,
       wires: schematic.wires,
       queries: next,
+      acFrequency: schematic.acFrequency,
     );
   }
 
@@ -653,10 +677,11 @@ class SchematicEditor {
     List<SchematicQuery> queries,
   ) {
     return Schematic(
-      version: 2,
+      version: schematic.version,
       parts: schematic.parts,
       wires: schematic.wires,
       queries: queries,
+      acFrequency: schematic.acFrequency,
     );
   }
 

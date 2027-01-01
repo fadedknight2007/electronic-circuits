@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import '../model/netlist.dart';
 import '../model/query.dart';
+import '../solver/ac_mna.dart';
 import '../solver/mna.dart';
 import '../solver/validation.dart';
 import 'models.dart';
@@ -185,6 +186,22 @@ List<String> _findControlledOpampIds(
 }
 
 Explanation explain(Netlist netlist) {
+  final reactiveIds = [
+    for (final element in netlist.elements)
+      if (element.type == ElementType.c ||
+          element.type == ElementType.l ||
+          element.ac != null)
+        element.id,
+  ];
+  if (reactiveIds.isNotEmpty) {
+    final hasAcSource = netlist.elements.any((e) => e.ac != null);
+    if (hasAcSource) {
+      solveAc(netlist);
+    } else {
+      solve(netlist);
+    }
+    throw ReactiveExplainNotSupported(reactiveIds);
+  }
   final solution = solve(netlist);
   final ground = netlist.ground;
   final elements = netlist.elements;

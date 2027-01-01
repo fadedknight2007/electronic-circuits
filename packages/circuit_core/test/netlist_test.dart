@@ -133,7 +133,7 @@ void main() {
         };
 
     test('rejects unsupported version', () {
-      for (final badVersion in [0, 3, -1, '2', 2.0, null]) {
+      for (final badVersion in [0, 4, -1, '2', 2.0, null]) {
         final json = validNetlist()..['version'] = badVersion;
         expect(
           () => Netlist.fromJson(json),
@@ -198,7 +198,7 @@ void main() {
     test('rejects unknown element type', () {
       final element = {
         'id': 'X1',
-        'type': 'L',
+        'type': 'X',
         'nodes': ['1', '0'],
         'value': 1,
       };

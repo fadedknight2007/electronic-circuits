@@ -70,6 +70,8 @@ String _idPrefix(PartType type) {
     PartType.ccvs => 'H',
     PartType.cccs => 'F',
     PartType.opamp => 'U',
+    PartType.c => 'C',
+    PartType.l => 'L',
     PartType.gnd => 'GND',
   };
 }

@@ -2,6 +2,8 @@ import '../model/json_helpers.dart';
 import '../model/netlist.dart';
 import '../model/query.dart';
 import '../model/solution.dart';
+import 'ac_mna.dart';
+import 'complex.dart';
 import 'mna.dart';
 import 'validation.dart';
 
@@ -338,6 +340,326 @@ List<QueryAnswer> answer(Netlist n) {
             exclude: exclude,
             isc: result.isc,
             rth: result.rth,
+            result: result,
+          ),
+        );
+    }
+  }
+  return answers;
+}
+
+class TheveninAcResult {
+  const TheveninAcResult({
+    required this.vth,
+    required this.isc,
+    required this.zth,
+    required this.zLoad,
+    required this.pMax,
+    required this.openCircuit,
+    required this.shortCircuit,
+    required this.testSource,
+  });
+
+  final Complex? vth;
+  final Complex? isc;
+  final Complex? zth;
+  final Complex? zLoad;
+  final double? pMax;
+  final Netlist openCircuit;
+  final Netlist shortCircuit;
+  final Netlist testSource;
+
+  @override
+  String toString() =>
+      'TheveninAcResult(vth: $vth, isc: $isc, zth: $zth, zLoad: $zLoad, pMax: $pMax)';
+}
+
+sealed class AcQueryAnswer {
+  const AcQueryAnswer();
+}
+
+final class AcVoltageAnswer extends AcQueryAnswer {
+  AcVoltageAnswer({
+    required List<String> between,
+    required this.voltage,
+  }) : between = List<String>.unmodifiable(between);
+
+  final List<String> between;
+  final Complex voltage;
+}
+
+final class AcCurrentAnswer extends AcQueryAnswer {
+  const AcCurrentAnswer({
+    required this.element,
+    required this.current,
+  });
+
+  final String element;
+  final Complex current;
+}
+
+final class AcPowerAnswer extends AcQueryAnswer {
+  const AcPowerAnswer({
+    required this.element,
+    required this.power,
+  });
+
+  final String element;
+  final Complex power;
+}
+
+final class AcTheveninAnswer extends AcQueryAnswer {
+  AcTheveninAnswer({
+    required List<String> port,
+    required List<String> exclude,
+    required this.result,
+  })  : port = List<String>.unmodifiable(port),
+        exclude = List<String>.unmodifiable(exclude);
+
+  final List<String> port;
+  final List<String> exclude;
+  final TheveninAcResult result;
+
+  Complex? get vth => result.vth;
+  Complex? get isc => result.isc;
+  Complex? get zth => result.zth;
+}
+
+final class AcNortonAnswer extends AcQueryAnswer {
+  AcNortonAnswer({
+    required List<String> port,
+    required List<String> exclude,
+    required this.isc,
+    required this.zth,
+    required this.result,
+  })  : port = List<String>.unmodifiable(port),
+        exclude = List<String>.unmodifiable(exclude);
+
+  final List<String> port;
+  final List<String> exclude;
+  final Complex? isc;
+  final Complex? zth;
+  final TheveninAcResult result;
+}
+
+Complex _cleanComplex(Complex z) => Complex(
+      z.re == 0.0 ? 0.0 : z.re,
+      z.im == 0.0 ? 0.0 : z.im,
+    );
+
+AcSolution? _trySolveAc(Netlist netlist) {
+  try {
+    return solveAc(netlist);
+  } on SingularCircuit {
+    return null;
+  } on VoltageSourceLoop {
+    return null;
+  } on CurrentSourceCutset {
+    return null;
+  } on CapacitorCutset {
+    return null;
+  }
+}
+
+/// Computes the AC Thevenin and Norton equivalents (and maximum power transfer
+/// load/power when `vth` and `zth` exist and `Re(zth) > 1e-9`) across port
+/// ([plus], [minus]) after removing any elements in [exclude].
+TheveninAcResult theveninAc(
+  Netlist n, {
+  required String plus,
+  required String minus,
+  Set<String> exclude = const {},
+}) {
+  final remaining = <Element>[
+    for (final element in n.elements)
+      if (!exclude.contains(element.id)) element,
+  ];
+
+  final remainingNodes = <String>{};
+  for (final element in remaining) {
+    remainingNodes.addAll(element.nodes);
+  }
+
+  for (final element in remaining) {
+    final control = element.control;
+    if (control != null && control.isCurrent) {
+      final ref = control.current!;
+      if (exclude.contains(ref)) {
+        throw FormatException(
+          'Control current reference "$ref" in element "${element.id}" '
+          'was excluded.',
+        );
+      }
+    }
+    if (control != null && control.isVoltage) {
+      for (final node in control.voltage!) {
+        if (node != n.ground && !remainingNodes.contains(node)) {
+          throw FormatException(
+            'Control voltage node "$node" in element "${element.id}" '
+            'has no remaining elements.',
+          );
+        }
+      }
+    }
+  }
+
+  if (!remainingNodes.contains(plus)) {
+    throw FormatException(
+      'Port node "$plus" has no remaining elements after exclusions.',
+    );
+  }
+  if (!remainingNodes.contains(minus)) {
+    throw FormatException(
+      'Port node "$minus" has no remaining elements after exclusions.',
+    );
+  }
+
+  final openCircuit = Netlist(
+    ground: n.ground,
+    elements: remaining,
+    acFrequency: n.acFrequency,
+  );
+
+  final shortCircuit = Netlist(
+    ground: n.ground,
+    elements: [
+      ...remaining,
+      internalElement(
+        id: '__isc',
+        type: ElementType.v,
+        nodes: [plus, minus],
+        value: 0.0,
+      ),
+    ],
+    acFrequency: n.acFrequency,
+  );
+
+  final zeroedElements = <Element>[
+    for (final element in remaining)
+      if (element.type == ElementType.v || element.type == ElementType.i)
+        Element(
+          id: element.id,
+          type: element.type,
+          nodes: element.nodes,
+          value: 0.0,
+          control: element.control,
+        )
+      else
+        element,
+  ];
+
+  final testSource = Netlist(
+    ground: n.ground,
+    elements: [
+      ...zeroedElements,
+      internalElement(
+        id: '__test',
+        type: ElementType.i,
+        nodes: [minus, plus],
+        value: 0.0,
+        ac: AcSource(amplitude: 1.0, phaseDeg: 0.0),
+      ),
+    ],
+    acFrequency: n.acFrequency,
+  );
+
+  final openSol = _trySolveAc(openCircuit);
+  final shortSol = _trySolveAc(shortCircuit);
+  final testSol = _trySolveAc(testSource);
+
+  final vth = openSol == null
+      ? null
+      : _cleanComplex(
+          openSol.nodeVoltages[plus]! - openSol.nodeVoltages[minus]!,
+        );
+  final isc =
+      shortSol == null ? null : _cleanComplex(shortSol.elementCurrents['__isc']!);
+  final zth = testSol == null
+      ? null
+      : _cleanComplex(
+          testSol.nodeVoltages[plus]! - testSol.nodeVoltages[minus]!,
+        );
+
+  if (vth == null && isc == null) {
+    throw NoEquivalent([plus, minus]);
+  }
+
+  final Complex? zLoad;
+  final double? pMax;
+  if (vth != null && zth != null && zth.re > 1e-9) {
+    zLoad = _cleanComplex(zth.conjugate);
+    final mag = vth.abs;
+    pMax = (mag * mag) / (8.0 * zth.re);
+  } else {
+    zLoad = null;
+    pMax = null;
+  }
+
+  return TheveninAcResult(
+    vth: vth,
+    isc: isc,
+    zth: zth,
+    zLoad: zLoad,
+    pMax: pMax,
+    openCircuit: openCircuit,
+    shortCircuit: shortCircuit,
+    testSource: testSource,
+  );
+}
+
+/// Evaluates every query in [n.queries] under AC phasor analysis.
+List<AcQueryAnswer> answerAc(Netlist n) {
+  AcSolution? baseSolution;
+  AcSolution requireBaseSolution() => baseSolution ??= solveAc(n);
+
+  final answers = <AcQueryAnswer>[];
+  for (final query in n.queries) {
+    switch (query) {
+      case NetlistVoltageQuery(:final between):
+        final sol = requireBaseSolution();
+        final v = _cleanComplex(
+          sol.nodeVoltages[between[0]]! - sol.nodeVoltages[between[1]]!,
+        );
+        answers.add(AcVoltageAnswer(between: between, voltage: v));
+      case NetlistCurrentQuery(:final element):
+        final sol = requireBaseSolution();
+        answers.add(
+          AcCurrentAnswer(
+            element: element,
+            current: sol.elementCurrents[element]!,
+          ),
+        );
+      case NetlistPowerQuery(:final element):
+        final sol = requireBaseSolution();
+        answers.add(
+          AcPowerAnswer(
+            element: element,
+            power: sol.elementPowers[element]!,
+          ),
+        );
+      case NetlistTheveninQuery(:final port, :final exclude):
+        final result = theveninAc(
+          n,
+          plus: port[0],
+          minus: port[1],
+          exclude: exclude.toSet(),
+        );
+        answers.add(
+          AcTheveninAnswer(port: port, exclude: exclude, result: result),
+        );
+      case NetlistNortonQuery(:final port, :final exclude):
+        final result = theveninAc(
+          n,
+          plus: port[0],
+          minus: port[1],
+          exclude: exclude.toSet(),
+        );
+        answers.add(
+          AcNortonAnswer(
+            port: port,
+            exclude: exclude,
+            isc: result.isc,
+            zth: result.zth,
             result: result,
           ),
         );

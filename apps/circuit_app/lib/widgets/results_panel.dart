@@ -602,6 +602,8 @@ core.PartType _partTypeFromElementType(core.ElementType type) {
     core.ElementType.ccvs => core.PartType.ccvs,
     core.ElementType.cccs => core.PartType.cccs,
     core.ElementType.opamp => core.PartType.opamp,
+    core.ElementType.c => core.PartType.c,
+    core.ElementType.l => core.PartType.l,
   };
 }
 

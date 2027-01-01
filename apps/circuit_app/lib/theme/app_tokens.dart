@@ -150,6 +150,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   (Color background, Color foreground) partIconBoxColors(PartType type) {
     return switch (type) {
       PartType.r => (primary, onPrimary),
+      PartType.c || PartType.l => (steel, onSteel),
       PartType.v => (accent, onAccent),
       PartType.i => (steel, onSteel),
       PartType.vcvs ||

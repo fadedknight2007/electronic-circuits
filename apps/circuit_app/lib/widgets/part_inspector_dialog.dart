@@ -269,14 +269,19 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
     final typeUnchanged = effectiveType == part.type;
 
     double? resolvedValue;
-    if (textUnchanged && unitUnchanged && typeUnchanged) {
+    if (part.ac != null) {
+      resolvedValue = null;
+    } else if (textUnchanged && unitUnchanged && typeUnchanged) {
       // Preserve the exact original double bit-for-bit when neither text nor
       // unit (nor type) was changed.
       resolvedValue = part.value;
     } else {
       final parsed = parseNumericInput(
         _valueController.text,
-        mustBePositive: effectiveType == PartType.r,
+        mustBePositive:
+            effectiveType == PartType.r ||
+            effectiveType == PartType.c ||
+            effectiveType == PartType.l,
       );
       if (parsed.error != null) {
         setState(() => _errorText = parsed.error);
@@ -325,6 +330,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
         pins: part.pins,
         value: resolvedValue,
         control: control,
+        ac: part.ac,
         confidence: part.confidence,
       );
       Navigator.of(context).pop(UpdatePartAction(updated));
@@ -336,6 +342,8 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
   IconData _glyphFor(PartType type) {
     return switch (type) {
       PartType.r => Icons.waves_rounded,
+      PartType.c => Icons.electrical_services_rounded,
+      PartType.l => Icons.waves_rounded,
       PartType.v => Icons.battery_charging_full_rounded,
       PartType.i => Icons.arrow_forward_rounded,
       PartType.vcvs ||
@@ -603,6 +611,7 @@ class _PartInspectorBodyState extends State<_PartInspectorBody> {
                         child: TextField(
                           key: const Key('inspector_value_field'),
                           controller: _valueController,
+                          enabled: part.ac == null,
                           textAlign: TextAlign.center,
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,

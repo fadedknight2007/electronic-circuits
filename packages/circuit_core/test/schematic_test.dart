@@ -127,7 +127,7 @@ void main() {
         };
 
     test('rejects unsupported version', () {
-      for (final badVersion in [0, 3, -1, '2', 2.0, null]) {
+      for (final badVersion in [0, 4, -1, '2', 2.0, null]) {
         final json = validSchematic()..['version'] = badVersion;
         expect(
           () => Schematic.fromJson(json),
@@ -167,8 +167,8 @@ void main() {
     test('rejects unknown part type', () {
       expect(
         () => SchematicPart.fromJson({
-          'id': 'C1',
-          'type': 'C',
+          'id': 'X1',
+          'type': 'X',
           'pins': [
             [0, 0],
             [1, 0],
