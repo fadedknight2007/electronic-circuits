@@ -9,16 +9,18 @@ import 'explanation_panel.dart';
 
 enum AuxiliaryCircuitKind { openCircuit, shortCircuit, testSource }
 
-/// Opens a modal bottom sheet displaying the step-by-step `explain()` output
-/// for one of the Thevenin/Norton auxiliary circuits (`openCircuit`,
-/// `shortCircuit`, or `testSource`). Gracefully displays an [ErrorBanner] when
-/// the auxiliary sub-circuit cannot be solved.
+/// Opens a modal bottom sheet displaying the step-by-step `explain()` /
+/// `explainAc()` output for one of the Thevenin/Norton auxiliary circuits
+/// (`openCircuit`, `shortCircuit`, or `testSource`). Gracefully displays an
+/// [ErrorBanner] when the auxiliary sub-circuit cannot be solved.
 Future<void> showAuxiliaryExplainSheet(
   BuildContext context, {
   required AuxiliaryCircuitKind kind,
-  required TheveninResult result,
+  TheveninResult? result,
+  TheveninAcResult? acResult,
   required List<String> port,
 }) {
+  assert(result != null || acResult != null);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -30,25 +32,32 @@ Future<void> showAuxiliaryExplainSheet(
       ),
     ),
     constraints: const BoxConstraints(maxWidth: 620),
-    builder: (context) =>
-        _AuxiliaryExplainSheet(kind: kind, result: result, port: port),
+    builder: (context) => _AuxiliaryExplainSheet(
+      kind: kind,
+      result: result,
+      acResult: acResult,
+      port: port,
+    ),
   );
 }
 
 class _AuxiliaryExplainSheet extends StatelessWidget {
   const _AuxiliaryExplainSheet({
     required this.kind,
-    required this.result,
+    this.result,
+    this.acResult,
     required this.port,
   });
 
   final AuxiliaryCircuitKind kind;
-  final TheveninResult result;
+  final TheveninResult? result;
+  final TheveninAcResult? acResult;
   final List<String> port;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
+    final isAc = acResult != null;
 
     final Netlist netlist;
     final String title;
@@ -56,40 +65,77 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
     final String metricLabel;
     final String metricValue;
 
-    switch (kind) {
-      case AuxiliaryCircuitKind.openCircuit:
-        netlist = result.openCircuit;
-        title = 'مراحل مدار باز (محاسبه Vth)';
-        subtitle = 'پورت خروجی باز گذاشته می‌شود و اختلاف ولتاژ دو سر آن به‌عنوان Vth محاسبه می‌گردد.';
-        metricLabel = 'Vth';
-        metricValue = result.vth == null
-            ? 'تعریف‌نشده'
-            : formatVoltage(result.vth!);
-      case AuxiliaryCircuitKind.shortCircuit:
-        netlist = result.shortCircuit;
-        title = 'مراحل اتصال کوتاه (محاسبه Isc)';
-        subtitle = 'یک منبع ولتاژ صفر ولتی (__isc) به پورت متصل می‌شود و جریان آن به‌عنوان Isc محاسبه می‌گردد.';
-        metricLabel = 'Isc';
-        metricValue = result.isc == null
-            ? 'تعریف‌نشده'
-            : formatCurrent(result.isc!);
-      case AuxiliaryCircuitKind.testSource:
-        netlist = result.testSource;
-        title = 'مراحل منبع تست (محاسبه Rth)';
-        subtitle = 'همه منابع مستقل صفر می‌شوند و یک منبع جریان ۱ آمپری (__test) به پورت اعمال می‌شود؛ ولتاژ پورت برابر Rth است.';
-        metricLabel = 'Rth';
-        metricValue = result.rth == null
-            ? 'تعریف‌نشده'
-            : formatResistance(result.rth!);
+    if (isAc) {
+      final ac = acResult!;
+      switch (kind) {
+        case AuxiliaryCircuitKind.openCircuit:
+          netlist = ac.openCircuit;
+          title = 'مراحل مدار باز AC (محاسبه Vth)';
+          subtitle =
+              'پورت خروجی باز گذاشته می‌شود و اختلاف فازور دو سر آن به‌عنوان Vth محاسبه می‌گردد.';
+          metricLabel = 'Vth';
+          metricValue = ac.vth == null
+              ? 'تعریف‌نشده'
+              : formatAcPhasorPolar(ac.vth!, 'V');
+        case AuxiliaryCircuitKind.shortCircuit:
+          netlist = ac.shortCircuit;
+          title = 'مراحل اتصال کوتاه AC (محاسبه Isc)';
+          subtitle =
+              'یک منبع ولتاژ صفر ولتی (__isc) به پورت متصل می‌شود و فازور جریان آن به‌عنوان Isc محاسبه می‌گردد.';
+          metricLabel = 'Isc';
+          metricValue = ac.isc == null
+              ? 'تعریف‌نشده'
+              : formatAcPhasorPolar(ac.isc!, 'A');
+        case AuxiliaryCircuitKind.testSource:
+          netlist = ac.testSource;
+          title = 'مراحل منبع تست AC (محاسبه Zth)';
+          subtitle =
+              'همه منابع مستقل صفر می‌شوند و یک منبع جریان ۱∠0° آمپری (__test) به پورت اعمال می‌شود؛ فازور ولتاژ پورت برابر Zth است.';
+          metricLabel = 'Zth';
+          metricValue = formatAcImpedance(ac.zth);
+      }
+    } else {
+      final dc = result!;
+      switch (kind) {
+        case AuxiliaryCircuitKind.openCircuit:
+          netlist = dc.openCircuit;
+          title = 'مراحل مدار باز (محاسبه Vth)';
+          subtitle =
+              'پورت خروجی باز گذاشته می‌شود و اختلاف ولتاژ دو سر آن به‌عنوان Vth محاسبه می‌گردد.';
+          metricLabel = 'Vth';
+          metricValue = dc.vth == null ? 'تعریف‌نشده' : formatVoltage(dc.vth!);
+        case AuxiliaryCircuitKind.shortCircuit:
+          netlist = dc.shortCircuit;
+          title = 'مراحل اتصال کوتاه (محاسبه Isc)';
+          subtitle =
+              'یک منبع ولتاژ صفر ولتی (__isc) به پورت متصل می‌شود و جریان آن به‌عنوان Isc محاسبه می‌گردد.';
+          metricLabel = 'Isc';
+          metricValue = dc.isc == null ? 'تعریف‌نشده' : formatCurrent(dc.isc!);
+        case AuxiliaryCircuitKind.testSource:
+          netlist = dc.testSource;
+          title = 'مراحل منبع تست (محاسبه Rth)';
+          subtitle =
+              'همه منابع مستقل صفر می‌شوند و یک منبع جریان ۱ آمپری (__test) به پورت اعمال می‌شود؛ ولتاژ پورت برابر Rth است.';
+          metricLabel = 'Rth';
+          metricValue =
+              dc.rth == null ? 'تعریف‌نشده' : formatResistance(dc.rth!);
+      }
     }
 
     Explanation? explanation;
+    AcExplanation? acExplanation;
     ({String title, String message, List<String> involvedIds})? errorInfo;
     try {
-      explanation = explain(netlist);
+      if (isAc) {
+        acExplanation = explainAc(netlist);
+      } else {
+        explanation = explain(netlist);
+      }
     } catch (error) {
       errorInfo = describeCircuitError(error);
     }
+
+    final hasExplanation = explanation != null || acExplanation != null;
 
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
 
@@ -179,7 +225,7 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: explanation != null
+                                  color: hasExplanation
                                       ? tokens.primary.withValues(alpha: 0.12)
                                       : tokens.error.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(
@@ -191,7 +237,7 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
                                   style: engineeringTextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
-                                    color: explanation != null
+                                    color: hasExplanation
                                         ? tokens.primary
                                         : tokens.error,
                                   ),
@@ -215,7 +261,14 @@ class _AuxiliaryExplainSheet extends StatelessWidget {
               ),
             ),
             Divider(height: 1, color: tokens.outline),
-            if (explanation != null)
+            if (acExplanation != null)
+              Flexible(
+                child: AcExplanationStepsList(
+                  explanation: acExplanation,
+                  groundNode: netlist.ground,
+                ),
+              )
+            else if (explanation != null)
               Flexible(
                 child: ExplanationStepsList(
                   steps: explanation.steps,

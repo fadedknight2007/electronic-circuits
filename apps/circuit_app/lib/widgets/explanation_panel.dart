@@ -52,7 +52,7 @@ class ExplanationPanel extends StatelessWidget {
           ],
         );
       }
-      return _AcExplanationStepsList(
+      return AcExplanationStepsList(
         explanation: acExp,
         groundNode: analysis.netlist?.ground ?? '0',
         positiveFeedbackIds: analysis.positiveFeedbackIds,
@@ -498,11 +498,12 @@ class _TagChip extends StatelessWidget {
   }
 }
 
-class _AcExplanationStepsList extends StatelessWidget {
-  const _AcExplanationStepsList({
+class AcExplanationStepsList extends StatelessWidget {
+  const AcExplanationStepsList({
+    super.key,
     required this.explanation,
     required this.groundNode,
-    required this.positiveFeedbackIds,
+    this.positiveFeedbackIds = const {},
   });
 
   final AcExplanation explanation;

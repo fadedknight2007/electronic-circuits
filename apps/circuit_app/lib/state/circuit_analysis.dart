@@ -16,6 +16,7 @@ class CircuitAnalysisResult {
     this.acExplanation,
     this.explainError,
     this.queryAnswers = const [],
+    this.acQueryAnswers = const [],
     this.queryErrorTitle,
     this.queryErrorMessage,
     this.queryErrorIds = const [],
@@ -80,12 +81,31 @@ class CircuitAnalysisResult {
         }
       }
 
+      var acQueryAnswers = const <AcQueryAnswer>[];
+      String? queryErrorTitle;
+      String? queryErrorMessage;
+      List<String> queryErrorIds = const [];
+      if (conversion.netlist.queries.isNotEmpty) {
+        try {
+          acQueryAnswers = answerAc(conversion.netlist);
+        } catch (error) {
+          final info = describeCircuitError(error);
+          queryErrorTitle = info.title;
+          queryErrorMessage = info.message;
+          queryErrorIds = info.involvedIds;
+        }
+      }
+
       return CircuitAnalysisResult._(
         mode: AnalysisMode.ac,
         conversion: conversion,
         acSolution: acSolution,
         acExplanation: acExplanation,
         explainError: explainError,
+        acQueryAnswers: acQueryAnswers,
+        queryErrorTitle: queryErrorTitle,
+        queryErrorMessage: queryErrorMessage,
+        queryErrorIds: queryErrorIds,
         errorTitle: errorTitle,
         errorMessage: errorMessage,
         involvedIds: involvedIds,
@@ -150,6 +170,7 @@ class CircuitAnalysisResult {
   final AcExplanation? acExplanation;
   final CircuitError? explainError;
   final List<QueryAnswer> queryAnswers;
+  final List<AcQueryAnswer> acQueryAnswers;
   final String? queryErrorTitle;
   final String? queryErrorMessage;
   final List<String> queryErrorIds;
@@ -189,5 +210,32 @@ class CircuitAnalysisResult {
     final ref = maxAbsPower;
     if (ref == 0.0) return totalPower.abs() < 1e-12;
     return totalPower.abs() <= ref * 1e-6 + 1e-12;
+  }
+
+  Complex get totalComplexPower {
+    final sol = acSolution;
+    if (sol == null) return Complex.zero;
+    var sum = Complex.zero;
+    for (final s in sol.elementPowers.values) {
+      sum = sum + s;
+    }
+    return sum;
+  }
+
+  double get maxAbsApparentPower {
+    final sol = acSolution;
+    if (sol == null || sol.elementPowers.isEmpty) return 0.0;
+    var maxVal = 0.0;
+    for (final s in sol.elementPowers.values) {
+      if (s.abs > maxVal) maxVal = s.abs;
+    }
+    return maxVal;
+  }
+
+  bool get isAcPowerBalanced {
+    final total = totalComplexPower;
+    final ref = maxAbsApparentPower;
+    final tol = ref == 0.0 ? 1e-12 : ref * 1e-6 + 1e-12;
+    return total.re.abs() <= tol && total.im.abs() <= tol;
   }
 }

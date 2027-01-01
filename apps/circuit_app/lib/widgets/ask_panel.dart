@@ -37,7 +37,9 @@ class AskPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final hasQueries =
-        analysis.queryAnswers.isNotEmpty || analysis.queryErrorTitle != null;
+        analysis.queryAnswers.isNotEmpty ||
+        analysis.acQueryAnswers.isNotEmpty ||
+        analysis.queryErrorTitle != null;
 
     return ListView(
       key: const PageStorageKey<String>('ask_panel_scroll'),
@@ -144,7 +146,17 @@ class AskPanel extends StatelessWidget {
               ),
             ),
           ],
-        ] else if (analysis.queryAnswers.isNotEmpty)
+        ] else if (analysis.acQueryAnswers.isNotEmpty)
+          Column(
+            children: [
+              for (final ans in analysis.acQueryAnswers)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: _AcQueryAnswerCard(answer: ans),
+                ),
+            ],
+          )
+        else if (analysis.queryAnswers.isNotEmpty)
           Column(
             children: [
               for (final ans in analysis.queryAnswers)
@@ -643,6 +655,371 @@ class _WhatIfEntryCard extends StatelessWidget {
               style: TextStyle(fontSize: 11.5, color: tokens.error),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AcQueryAnswerCard extends StatelessWidget {
+  const _AcQueryAnswerCard({required this.answer});
+
+  final core.AcQueryAnswer answer;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (answer) {
+      case core.AcVoltageAnswer(:final between, :final voltage):
+        return _simpleAcRow(
+          context,
+          title: 'اختلاف ولتاژ AC',
+          keyText: 'V(${between[0]}, ${between[1]})',
+          valueText: formatAcPhasorPolar(voltage, 'V'),
+          subText:
+              '${formatComplexRect(voltage, significantDigits: 3)} V • RMS ${formatAcRms(voltage, 'V')}',
+        );
+      case core.AcCurrentAnswer(:final element, :final current):
+        return _simpleAcRow(
+          context,
+          title: 'جریان شاخه AC',
+          keyText: 'I($element)',
+          valueText: formatAcPhasorPolar(current, 'A'),
+          subText:
+              '${formatComplexRect(current, significantDigits: 3)} A • RMS ${formatAcRms(current, 'A')}',
+        );
+      case core.AcPowerAnswer(:final element, :final power):
+        final cls = classifyAcPower(power);
+        return _simpleAcRow(
+          context,
+          title: 'توان مختلط شاخه',
+          keyText: 'S($element)',
+          valueText: formatAcPowerBreakdown(power),
+          subText:
+              '|S| = ${formatEngineering(power.abs, 'VA', significantDigits: 3)} • ${cls.label}',
+        );
+      case core.AcTheveninAnswer(:final port, :final exclude, :final result):
+        return _acEquivalentCard(
+          context,
+          title: 'معادل تونن AC (Thevenin)',
+          port: port,
+          exclude: exclude,
+          result: result,
+          metrics: [
+            (
+              'Vth',
+              result.vth == null
+                  ? 'تعریف‌نشده'
+                  : formatAcPhasorPolar(result.vth!, 'V'),
+            ),
+            (
+              'Isc',
+              result.isc == null
+                  ? 'تعریف‌نشده'
+                  : formatAcPhasorPolar(result.isc!, 'A'),
+            ),
+            ('Zth', formatAcImpedance(result.zth)),
+          ],
+        );
+      case core.AcNortonAnswer(
+        :final port,
+        :final exclude,
+        :final isc,
+        :final zth,
+        :final result,
+      ):
+        return _acEquivalentCard(
+          context,
+          title: 'معادل نورتون AC (Norton)',
+          port: port,
+          exclude: exclude,
+          result: result,
+          metrics: [
+            (
+              'Isc',
+              isc == null ? 'تعریف‌نشده' : formatAcPhasorPolar(isc, 'A'),
+            ),
+            ('Zth', formatAcImpedance(zth)),
+          ],
+        );
+    }
+  }
+
+  Widget _simpleAcRow(
+    BuildContext context, {
+    required String title,
+    required String keyText,
+    required String valueText,
+    required String subText,
+  }) {
+    final tokens = AppTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: tokens.outline),
+        boxShadow: tokens.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        keyText,
+                        style: engineeringTextStyle(
+                          fontSize: 11.5,
+                          color: tokens.inkMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  valueText,
+                  style: engineeringTextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: tokens.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              subText,
+              style: engineeringTextStyle(
+                fontSize: 11,
+                color: tokens.inkMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _acEquivalentCard(
+    BuildContext context, {
+    required String title,
+    required List<String> port,
+    required List<String> exclude,
+    required core.TheveninAcResult result,
+    required List<(String, String)> metrics,
+  }) {
+    final tokens = AppTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: tokens.outline),
+        boxShadow: tokens.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(Icons.bolt_rounded, size: 18, color: tokens.accent),
+              Text(
+                title,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: tokens.ink,
+                ),
+              ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceAlt,
+                    borderRadius: BorderRadius.circular(AppRadius.capsule),
+                  ),
+                  child: Text(
+                    'port (${port[0]}, ${port[1]})',
+                    style: engineeringTextStyle(
+                      fontSize: 11.5,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (exclude.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs + 2),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'بار حذف‌شده:',
+                  style: TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+                ),
+                for (final id in exclude)
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceAlt,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: tokens.outline),
+                      ),
+                      child: Text(
+                        id,
+                        style: engineeringTextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.inkMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs + 2,
+            children: [
+              for (final (label, val) in metrics)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: AppSpacing.xs + 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceAlt,
+                    borderRadius: BorderRadius.circular(AppRadius.iconBox),
+                    border: Border.all(color: tokens.outline),
+                  ),
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '$label = $val',
+                      style: engineeringTextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: tokens.ink,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (result.zLoad != null && result.pMax != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: tokens.surfaceAlt,
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                border: Border.all(color: tokens.outline),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'انتقال حداکثر توان (Maximum Power Transfer)',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      'Z_L = Z_th* = ${formatAcImpedance(result.zLoad)}  •  P_max = ${formatPower(result.pMax!)}',
+                      style: engineeringTextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm + 2),
+          Wrap(
+            spacing: AppSpacing.xs + 2,
+            runSpacing: AppSpacing.xs + 2,
+            children: [
+              _AuxExplainButton(
+                label: 'مراحل مدار باز',
+                available: result.vth != null,
+                onPressed: () => showAuxiliaryExplainSheet(
+                  context,
+                  kind: AuxiliaryCircuitKind.openCircuit,
+                  acResult: result,
+                  port: port,
+                ),
+              ),
+              _AuxExplainButton(
+                label: 'مراحل اتصال کوتاه',
+                available: result.isc != null,
+                onPressed: () => showAuxiliaryExplainSheet(
+                  context,
+                  kind: AuxiliaryCircuitKind.shortCircuit,
+                  acResult: result,
+                  port: port,
+                ),
+              ),
+              _AuxExplainButton(
+                label: 'مراحل منبع تست',
+                available: result.zth != null,
+                onPressed: () => showAuxiliaryExplainSheet(
+                  context,
+                  kind: AuxiliaryCircuitKind.testSource,
+                  acResult: result,
+                  port: port,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
