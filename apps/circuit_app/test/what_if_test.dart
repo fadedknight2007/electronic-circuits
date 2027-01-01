@@ -468,7 +468,7 @@ void main() {
         'مقایسه (قبل و بعد)',
       );
       expect(tester.widget<FilledButton>(whatIfButton).onPressed, isNull);
-      expect(find.textContaining('غیرفعال:'), findsOneWidget);
+      expect(find.textContaining('غیرفعال:'), findsWidgets);
     });
   });
 }

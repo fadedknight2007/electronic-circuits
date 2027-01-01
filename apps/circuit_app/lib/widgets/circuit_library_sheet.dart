@@ -698,8 +698,28 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                   children: [
+                    if (_entries.isEmpty)
+                      _buildEmptyState(colorScheme)
+                    else
+                      for (final entry in _entries) ...[
+                        _LibraryEntryCard(
+                          entry: entry,
+                          isActive: !entry.isCorrupt && entry.id == _activeId,
+                          hasUnsavedChanges:
+                              !entry.isCorrupt &&
+                              entry.id == _activeId &&
+                              _hasUnsavedChanges,
+                          busy: _busy,
+                          onOpen: () => _openEntry(entry),
+                          onRename: () => _renameEntry(entry),
+                          onDuplicate: () => _duplicateEntry(entry),
+                          onDelete: () => _deleteEntry(entry),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                     if (widget.samples != null &&
                         widget.samples!.isNotEmpty) ...[
+                      const SizedBox(height: 12),
                       Text(
                         'مدارهای نمونه',
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -721,35 +741,7 @@ class _CircuitLibraryContentState extends State<_CircuitLibraryContent> {
                         ),
                         const SizedBox(height: 8),
                       ],
-                      const SizedBox(height: 12),
-                      Text(
-                        'مدارهای ذخیره‌شده',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: tokens.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
                     ],
-                    if (_entries.isEmpty)
-                      _buildEmptyState(colorScheme)
-                    else
-                      for (final entry in _entries) ...[
-                        _LibraryEntryCard(
-                          entry: entry,
-                          isActive: !entry.isCorrupt && entry.id == _activeId,
-                          hasUnsavedChanges:
-                              !entry.isCorrupt &&
-                              entry.id == _activeId &&
-                              _hasUnsavedChanges,
-                          busy: _busy,
-                          onOpen: () => _openEntry(entry),
-                          onRename: () => _renameEntry(entry),
-                          onDuplicate: () => _duplicateEntry(entry),
-                          onDelete: () => _deleteEntry(entry),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
                   ],
                 ),
         ),

@@ -359,8 +359,11 @@ void main() {
         expect(originalE1.control, isNotNull);
         expect(originalE1.control!.isVoltage, isTrue);
 
-        // Select E1 from the ResultsPanel table.
-        await tester.tap(find.text(originalE1.id).last);
+        // Select E1 from the ResultsPanel cards.
+        final e1Label = find.text(originalE1.id).last;
+        await tester.ensureVisible(e1Label);
+        await tester.pumpAndSettle();
+        await tester.tap(e1Label);
         await tester.pumpAndSettle();
 
         // Open part inspector for E1.

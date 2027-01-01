@@ -8,6 +8,7 @@ import 'package:circuit_app/state/schematic_editor.dart';
 import 'package:circuit_app/utils/equation_formatter.dart';
 import 'package:circuit_app/utils/grid_geometry.dart';
 import 'package:circuit_app/utils/typography.dart';
+import 'package:circuit_app/widgets/ask_panel.dart';
 import 'package:circuit_app/widgets/auxiliary_explain_sheet.dart';
 import 'package:circuit_app/widgets/results_panel.dart';
 import 'package:circuit_app/widgets/schematic_painter.dart';
@@ -386,7 +387,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Open-circuit modal
-    await tester.tap(find.text('مراحل مدار باز').first);
+    final openBtn = find.text('مراحل مدار باز').first;
+    await tester.ensureVisible(openBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(openBtn);
     await tester.pumpAndSettle();
     expect(find.text('مراحل مدار باز (محاسبه Vth)'), findsOneWidget);
     expect(find.text('Vth = 6 V'), findsWidgets);
@@ -395,7 +399,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Short-circuit modal
-    await tester.tap(find.text('مراحل اتصال کوتاه').first);
+    final shortBtn = find.text('مراحل اتصال کوتاه').first;
+    await tester.ensureVisible(shortBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(shortBtn);
     await tester.pumpAndSettle();
     expect(find.text('مراحل اتصال کوتاه (محاسبه Isc)'), findsOneWidget);
     expect(find.text('Isc = 5 mA'), findsWidgets);
@@ -404,7 +411,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Test-source modal
-    await tester.tap(find.text('مراحل منبع تست').first);
+    final testBtn = find.text('مراحل منبع تست').first;
+    await tester.ensureVisible(testBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(testBtn);
     await tester.pumpAndSettle();
     expect(find.text('مراحل منبع تست (محاسبه Rth)'), findsOneWidget);
     expect(find.text('Rth = 1.2 kΩ'), findsWidgets);
@@ -675,13 +685,20 @@ void main() {
           theme: ThemeData(fontFamily: kPersianFontFamily),
           home: Directionality(
             textDirection: TextDirection.rtl,
-            child: Scaffold(body: ResultsPanel(analysis: analysis)),
+            child: Scaffold(
+              body: Column(
+                children: [
+                  Expanded(child: ResultsPanel(analysis: analysis)),
+                  Expanded(child: AskPanel(analysis: analysis)),
+                ],
+              ),
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Negative sign preserved in both query card and branch table row.
+      // Negative sign preserved in both query card (AskPanel) and branch table row (ResultsPanel).
       expect(find.text(v1CurrentText), findsNWidgets(2));
       // Persian note shown for negative current in query card AND V1 table row
       // (R1, R2, RL all have positive current so they must NOT show the note).
