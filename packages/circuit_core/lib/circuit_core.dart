@@ -7,6 +7,8 @@ export 'src/model/query.dart';
 export 'src/model/schematic.dart';
 export 'src/model/solution.dart';
 export 'src/netlist/to_netlist.dart';
+export 'src/solver/ac_mna.dart';
+export 'src/solver/complex.dart';
 export 'src/solver/mna.dart';
 export 'src/solver/thevenin.dart';
 export 'src/solver/validation.dart';
