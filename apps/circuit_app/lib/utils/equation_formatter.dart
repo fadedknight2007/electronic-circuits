@@ -620,8 +620,123 @@ String formatComplexPolar(Complex z, {String unit = ''}) {
   final mag = cleanZero(z.abs, epsilon: 1e-12);
   final deg = mag == 0.0 ? 0.0 : cleanZero(z.arg * 180.0 / math.pi, epsilon: 1e-9);
   final magStr = _formatCompactNumber(mag);
-  final degStr = _formatCompactNumber(deg);
+  final degStr = deg < 0
+      ? '−${_formatCompactNumber(deg.abs())}'
+      : _formatCompactNumber(deg);
   return unit.isEmpty ? '$magStr∠$degStr°' : '$magStr∠$degStr° $unit';
+}
+
+/// Formats an AC peak phasor with SI engineering prefix on the magnitude
+/// (e.g., `7.07∠−45° V`, `7.07∠45° mA`, `0 A` when `|z| <= 1e-12`).
+String formatAcPhasorPolar(
+  Complex z,
+  String unit, {
+  int significantDigits = 3,
+}) {
+  final mag = cleanZero(z.abs, epsilon: 1e-12);
+  if (mag == 0.0) {
+    return unit.isEmpty ? '0' : '0 $unit';
+  }
+  final abs = mag;
+  double scale = 1.0;
+  String prefix = '';
+  String magStr;
+  if (abs >= 1e12 || abs < 1e-12) {
+    magStr = _formatSci(mag, significantDigits);
+  } else {
+    for (final (factor, sym) in _siPrefixes) {
+      if (abs >= factor * 0.999999) {
+        scale = factor;
+        prefix = sym;
+        break;
+      }
+    }
+    magStr = _formatCompactNumber(
+      mag / scale,
+      significantDigits: significantDigits,
+    );
+  }
+  final deg = cleanZero(z.arg * 180.0 / math.pi, epsilon: 1e-9);
+  final degStr = deg < 0
+      ? '−${_formatCompactNumber(deg.abs(), significantDigits: 3)}'
+      : _formatCompactNumber(deg, significantDigits: 3);
+  return unit.isEmpty ? '$magStr$prefix∠$degStr°' : '$magStr∠$degStr° $prefix$unit';
+}
+
+/// Formats RMS magnitude `|z| / √2` with SI engineering prefix.
+String formatAcRms(Complex z, String unit) {
+  final rms = z.abs / math.sqrt2;
+  return formatEngineering(rms, unit, significantDigits: 3);
+}
+
+/// Formats complex impedance handling open-circuit (`null` -> `∞`) and
+/// short-circuit (`|z| <= 1e-12` -> `0 Ω`).
+String formatAcImpedance(Complex? z) {
+  if (z == null) return '∞';
+  if (z.abs <= 1e-12) return '0 Ω';
+  return '${formatComplexRect(z)} Ω';
+}
+
+/// Classifies complex power `S = P + jQ` for load PF / source / reactive / neutral badges.
+({
+  String label,
+  double? pf,
+  String? pfTag,
+  bool isSource,
+  bool isNeutral,
+}) classifyAcPower(Complex s) {
+  final p = s.re;
+  final q = s.im;
+  final app = s.abs;
+  if (app <= 1e-9) {
+    return (
+      label: 'خنثی',
+      pf: null,
+      pfTag: null,
+      isSource: false,
+      isNeutral: true,
+    );
+  }
+  if (p < -1e-9) {
+    return (
+      label: 'تولیدکننده',
+      pf: null,
+      pfTag: null,
+      isSource: true,
+      isNeutral: false,
+    );
+  }
+  if (p.abs() <= 1e-9 && q.abs() > 1e-9) {
+    final tag = q > 0 ? 'پس‌فاز' : 'پیش‌فاز';
+    return (
+      label: 'PF = 0 $tag',
+      pf: 0.0,
+      pfTag: tag,
+      isSource: false,
+      isNeutral: false,
+    );
+  }
+  final pf = (p / app).clamp(0.0, 1.0);
+  final tag = q > 1e-9 ? 'پس‌فاز' : (q < -1e-9 ? 'پیش‌فاز' : 'واحد');
+  final pfText = _formatCompactNumber(pf, significantDigits: 3);
+  return (
+    label: 'PF = $pfText $tag',
+    pf: pf,
+    pfTag: tag,
+    isSource: false,
+    isNeutral: false,
+  );
+}
+
+String formatAcPowerBreakdown(Complex s) {
+  final p = formatEngineering(s.re, 'W', significantDigits: 3);
+  final qAbs = formatEngineering(s.im.abs(), 'var', significantDigits: 3);
+  final qSign = s.im < -1e-12 ? '−' : '+';
+  if (s.im.abs() <= 1e-12) return p;
+  if (s.re.abs() <= 1e-12) {
+    return s.im < 0 ? '−j$qAbs' : 'j$qAbs';
+  }
+  return '$p $qSign j$qAbs';
 }
 
 String formatComplexPower(Complex s) {

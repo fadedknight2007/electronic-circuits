@@ -110,24 +110,34 @@ class _ProbeState {
     this.nodePoint,
     this.nodeName,
     this.nodeVoltage,
+    this.acNodeVoltage,
     this.part,
     this.partVoltage,
     this.partCurrent,
     this.partPower,
+    this.acPartVoltage,
+    this.acPartCurrent,
+    this.acPartPower,
     this.isWire = false,
     this.wireCurrent,
+    this.acWireCurrent,
   });
 
   final Offset viewportPos;
   final GridPoint? nodePoint;
   final String? nodeName;
   final double? nodeVoltage;
+  final Complex? acNodeVoltage;
   final SchematicPart? part;
   final double? partVoltage;
   final double? partCurrent;
   final double? partPower;
+  final Complex? acPartVoltage;
+  final Complex? acPartCurrent;
+  final Complex? acPartPower;
   final bool isWire;
   final WireSegmentCurrent? wireCurrent;
+  final ComplexWireSegmentCurrent? acWireCurrent;
 }
 
 class SchematicCanvas extends StatefulWidget {
@@ -137,6 +147,8 @@ class SchematicCanvas extends StatefulWidget {
     this.conversion,
     this.nodeOfPoint,
     this.solution,
+    this.acSolution,
+    this.showWireCurrents = false,
     this.selectedPartId,
     this.highlightedPartIds = const {},
     this.highlightedNodes = const {},
@@ -174,6 +186,8 @@ class SchematicCanvas extends StatefulWidget {
   final ConversionResult? conversion;
   final Map<GridPoint, String>? nodeOfPoint;
   final Solution? solution;
+  final AcSolution? acSolution;
+  final bool showWireCurrents;
   final String? selectedPartId;
   final Set<String> highlightedPartIds;
   final Set<String> highlightedNodes;
@@ -259,6 +273,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   _ProbeState? _probe;
   Timer? _probeHideTimer;
   WireCurrents? _cachedWireCurrents;
+  ComplexWireCurrents? _cachedComplexWireCurrents;
 
   @override
   void initState() {
@@ -278,6 +293,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     if (oldWidget.schematic != widget.schematic ||
         oldWidget.conversion != widget.conversion ||
         oldWidget.solution != widget.solution ||
+        oldWidget.acSolution != widget.acSolution ||
         oldWidget.enableProbe != widget.enableProbe ||
         oldWidget.multimeterActive != widget.multimeterActive) {
       _clearProbe();
@@ -299,15 +315,25 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
   void _recomputeWireCurrents() {
     final conv = widget.conversion;
     final sol = widget.solution;
+    final acSol = widget.acSolution;
     if (conv == null || sol == null) {
       _cachedWireCurrents = null;
-      return;
+    } else {
+      _cachedWireCurrents = WireCurrents.compute(
+        schematic: widget.schematic,
+        conversion: conv,
+        solution: sol,
+      );
     }
-    _cachedWireCurrents = WireCurrents.compute(
-      schematic: widget.schematic,
-      conversion: conv,
-      solution: sol,
-    );
+    if (conv == null || acSol == null) {
+      _cachedComplexWireCurrents = null;
+    } else {
+      _cachedComplexWireCurrents = computeComplexWireCurrents(
+        schematic: widget.schematic,
+        conversion: conv,
+        solution: acSol,
+      );
+    }
   }
 
   void _handleTransformChanged() {
@@ -516,7 +542,27 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       !widget.multimeterActive &&
       widget.enableProbe &&
       widget.activeTool == EditorTool.select &&
-      widget.solution != null;
+      (widget.solution != null || widget.acSolution != null);
+
+  Complex? _branchAcVoltageForPart(
+    SchematicPart part,
+    Map<GridPoint, String>? nodeMap,
+    AcSolution acSol,
+  ) {
+    if (part.type == PartType.gnd || nodeMap == null) return null;
+    if (part.type == PartType.opamp) {
+      final nodeOut = nodeMap[part.pins[2]];
+      return nodeOut != null ? acSol.nodeVoltages[nodeOut] : null;
+    }
+    if (part.pins.length < 2) return null;
+    final nA = nodeMap[part.pins[0]];
+    final nB = nodeMap[part.pins[1]];
+    if (nA == null || nB == null) return null;
+    final va = acSol.nodeVoltages[nA];
+    final vb = acSol.nodeVoltages[nB];
+    if (va == null || vb == null) return null;
+    return va - vb;
+  }
 
   void _updateProbeAt(
     Offset canvasPos,
@@ -539,29 +585,50 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       canvasPos,
     );
     final nodeMap = widget.nodeOfPoint;
-    final sol = widget.solution!;
+    final acSol = widget.acSolution;
+    final sol = widget.solution;
 
     _ProbeState? next;
     switch (hit.kind) {
       case _HitKind.point:
-        // Show node card only when permanent node voltage labels are off.
         if (widget.showNodeBadges) {
           _clearProbe();
           return;
         }
         final pt = hit.point!;
         final node = nodeMap?[pt];
-        final voltage = node != null ? sol.nodeVoltages[node] : null;
-        if (node == null || voltage == null) {
+        if (node == null) {
           _clearProbe();
           return;
         }
-        next = _ProbeState(
-          viewportPos: viewportPos,
-          nodePoint: pt,
-          nodeName: node,
-          nodeVoltage: voltage,
-        );
+        if (acSol != null) {
+          final v = acSol.nodeVoltages[node];
+          if (v == null) {
+            _clearProbe();
+            return;
+          }
+          next = _ProbeState(
+            viewportPos: viewportPos,
+            nodePoint: pt,
+            nodeName: node,
+            acNodeVoltage: v,
+          );
+        } else if (sol != null) {
+          final voltage = sol.nodeVoltages[node];
+          if (voltage == null) {
+            _clearProbe();
+            return;
+          }
+          next = _ProbeState(
+            viewportPos: viewportPos,
+            nodePoint: pt,
+            nodeName: node,
+            nodeVoltage: voltage,
+          );
+        } else {
+          _clearProbe();
+          return;
+        }
 
       case _HitKind.part:
         final part = hit.part!;
@@ -572,34 +639,75 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
           }
           final pt = part.pins[0];
           final node = nodeMap?[pt];
-          final voltage = node != null ? sol.nodeVoltages[node] : null;
-          if (node == null || voltage == null) {
+          if (node == null) {
+            _clearProbe();
+            return;
+          }
+          if (acSol != null) {
+            final v = acSol.nodeVoltages[node];
+            if (v == null) {
+              _clearProbe();
+              return;
+            }
+            next = _ProbeState(
+              viewportPos: viewportPos,
+              nodePoint: pt,
+              nodeName: node,
+              acNodeVoltage: v,
+            );
+          } else if (sol != null) {
+            final voltage = sol.nodeVoltages[node];
+            if (voltage == null) {
+              _clearProbe();
+              return;
+            }
+            next = _ProbeState(
+              viewportPos: viewportPos,
+              nodePoint: pt,
+              nodeName: node,
+              nodeVoltage: voltage,
+            );
+          } else {
+            _clearProbe();
+            return;
+          }
+          break;
+        }
+
+        if (acSol != null) {
+          final cur = acSol.elementCurrents[part.id];
+          final pwr = acSol.elementPowers[part.id];
+          final v = _branchAcVoltageForPart(part, nodeMap, acSol);
+          if (cur == null && pwr == null && v == null) {
             _clearProbe();
             return;
           }
           next = _ProbeState(
             viewportPos: viewportPos,
-            nodePoint: pt,
-            nodeName: node,
-            nodeVoltage: voltage,
+            part: part,
+            acPartVoltage: v,
+            acPartCurrent: cur,
+            acPartPower: pwr,
           );
-          break;
-        }
-
-        final current = sol.elementCurrents[part.id];
-        final power = sol.elementPowers[part.id];
-        final partVoltage = branchVoltageForPart(part, nodeMap, sol);
-        if (current == null && power == null && partVoltage == null) {
+        } else if (sol != null) {
+          final current = sol.elementCurrents[part.id];
+          final power = sol.elementPowers[part.id];
+          final partVoltage = branchVoltageForPart(part, nodeMap, sol);
+          if (current == null && power == null && partVoltage == null) {
+            _clearProbe();
+            return;
+          }
+          next = _ProbeState(
+            viewportPos: viewportPos,
+            part: part,
+            partVoltage: partVoltage,
+            partCurrent: current,
+            partPower: power,
+          );
+        } else {
           _clearProbe();
           return;
         }
-        next = _ProbeState(
-          viewportPos: viewportPos,
-          part: part,
-          partVoltage: partVoltage,
-          partCurrent: current,
-          partPower: power,
-        );
 
       case _HitKind.wire:
         final segA = hit.wireSegA!;
@@ -610,17 +718,35 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
         final gy =
             geometry.minY +
             (canvasPos.dy - geometry.origin.dy) / geometry.cellSize;
-        final wireCurrent = _cachedWireCurrents?.currentAtPointOnSegment(
-          segA,
-          segB,
-          gx,
-          gy,
-        );
-        next = _ProbeState(
-          viewportPos: viewportPos,
-          isWire: true,
-          wireCurrent: wireCurrent,
-        );
+        if (acSol != null) {
+          final acWc = _cachedComplexWireCurrents?.currentAtPointOnSegment(
+            segA,
+            segB,
+            gx,
+            gy,
+          );
+          final node = nodeMap?[segA] ?? nodeMap?[segB];
+          final acV = node != null ? acSol.nodeVoltages[node] : null;
+          next = _ProbeState(
+            viewportPos: viewportPos,
+            nodeName: node,
+            acNodeVoltage: acV,
+            isWire: true,
+            acWireCurrent: acWc,
+          );
+        } else {
+          final wireCurrent = _cachedWireCurrents?.currentAtPointOnSegment(
+            segA,
+            segB,
+            gx,
+            gy,
+          );
+          next = _ProbeState(
+            viewportPos: viewportPos,
+            isWire: true,
+            wireCurrent: wireCurrent,
+          );
+        }
     }
 
     _probeHideTimer?.cancel();
@@ -758,8 +884,13 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     final groundName = widget.conversion?.netlist.ground ?? '0';
 
     Widget content;
-    if (probe.nodeName != null && probe.nodeVoltage != null) {
+    if (!probe.isWire &&
+        probe.nodeName != null &&
+        (probe.acNodeVoltage != null || probe.nodeVoltage != null)) {
       final isGround = probe.nodeName == groundName;
+      final vText = probe.acNodeVoltage != null
+          ? formatAcPhasorPolar(probe.acNodeVoltage!, 'V')
+          : formatVoltage(probe.nodeVoltage!);
       content = Directionality(
         textDirection: TextDirection.ltr,
         child: Row(
@@ -775,7 +906,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
             ),
             const SizedBox(width: 8),
             Text(
-              formatVoltage(probe.nodeVoltage!),
+              vText,
               style: engineeringTextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -788,12 +919,19 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
     } else if (probe.part != null) {
       final part = probe.part!;
       final (boxBg, boxFg) = tokens.partIconBoxColors(part.type);
+      final acPower = probe.acPartPower;
       final power = probe.partPower != null
           ? cleanZero(probe.partPower!)
           : null;
       String? statusLabel;
       Color statusColor = tokens.inkMuted;
-      if (power != null) {
+      if (acPower != null) {
+        final cls = classifyAcPower(acPower);
+        statusLabel = cls.label;
+        statusColor = cls.isNeutral
+            ? tokens.inkMuted
+            : (cls.isSource ? tokens.success : tokens.warning);
+      } else if (power != null) {
         if (power.abs() < 1e-12) {
           statusLabel = 'خنثی';
           statusColor = tokens.inkMuted;
@@ -858,17 +996,40 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
               ],
             ),
             const SizedBox(height: 4),
-            if (probe.partVoltage != null)
+            if (probe.acPartVoltage != null)
+              _ProbeMetricRow(
+                label: part.type == PartType.opamp ? 'V_out' : 'ولتاژ',
+                value: formatAcPhasorPolar(probe.acPartVoltage!, 'V'),
+              )
+            else if (probe.partVoltage != null)
               _ProbeMetricRow(
                 label: part.type == PartType.opamp ? 'V_out' : 'ولتاژ',
                 value: formatVoltage(probe.partVoltage!),
               ),
-            if (probe.partCurrent != null)
+            if (probe.acPartCurrent != null)
+              _ProbeMetricRow(
+                label: part.type == PartType.opamp ? 'I_out' : 'جریان',
+                value: formatAcPhasorPolar(probe.acPartCurrent!, 'A'),
+              )
+            else if (probe.partCurrent != null)
               _ProbeMetricRow(
                 label: part.type == PartType.opamp ? 'I_out' : 'جریان',
                 value: formatCurrent(probe.partCurrent!),
               ),
-            if (power != null)
+            if (acPower != null) ...[
+              _ProbeMetricRow(
+                label: 'P',
+                value: formatEngineering(acPower.re, 'W', significantDigits: 3),
+              ),
+              _ProbeMetricRow(
+                label: 'Q',
+                value: formatEngineering(
+                  acPower.im,
+                  'var',
+                  significantDigits: 3,
+                ),
+              ),
+            ] else if (power != null)
               _ProbeMetricRow(
                 label: part.type == PartType.opamp ? 'P' : 'توان',
                 value: formatPower(power),
@@ -877,50 +1038,86 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
         ),
       );
     } else if (probe.isWire) {
-      final wc = probe.wireCurrent;
-      content = wc != null
-          ? Directionality(
-              textDirection: TextDirection.rtl,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.trending_flat_rounded,
-                    size: 16,
-                    color: tokens.primary,
+      if (widget.acSolution != null) {
+        final acWc = probe.acWireCurrent;
+        content = Directionality(
+          textDirection: TextDirection.rtl,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (probe.nodeName != null && probe.acNodeVoltage != null)
+                _ProbeMetricRow(
+                  label: probe.nodeName == groundName
+                      ? 'GND (${probe.nodeName})'
+                      : 'N${probe.nodeName}',
+                  value: formatAcPhasorPolar(probe.acNodeVoltage!, 'V'),
+                ),
+              if (acWc != null)
+                _ProbeMetricRow(
+                  label: 'جریان سیم',
+                  value: acWc.isZero
+                      ? '0 A'
+                      : formatAcPhasorPolar(acWc.current, 'A'),
+                )
+              else
+                Text(
+                  'جریان این قطعه سیم یکتا نیست',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.warning,
                   ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'جریان سیم',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
+                ),
+            ],
+          ),
+        );
+      } else {
+        final wc = probe.wireCurrent;
+        content = wc != null
+            ? Directionality(
+                textDirection: TextDirection.rtl,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.trending_flat_rounded,
+                      size: 16,
+                      color: tokens.primary,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      formatCurrent(wc.current),
-                      style: engineeringTextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.emphasis,
+                    const SizedBox(width: 6),
+                    const Text(
+                      'جریان سیم',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                ],
-              ),
-            )
-          : Text(
-              'جریان این قطعه سیم یکتا نیست',
-              textDirection: TextDirection.rtl,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: tokens.warning,
-              ),
-            );
+                    const SizedBox(width: 8),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        formatCurrent(wc.current),
+                        style: engineeringTextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.emphasis,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Text(
+                'جریان این قطعه سیم یکتا نیست',
+                textDirection: TextDirection.rtl,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.warning,
+                ),
+              );
+      }
     } else {
       return const SizedBox.shrink();
     }
@@ -987,6 +1184,7 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
       geometry: geometry,
       nodeOfPoint: widget.nodeOfPoint,
       solution: widget.solution,
+      acSolution: widget.acSolution,
       showNodeBadges: widget.showNodeBadges,
       showReferenceArrows: widget.showReferenceArrows,
     );
@@ -1007,6 +1205,9 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
           colorScheme: colorScheme,
           nodeOfPoint: widget.nodeOfPoint,
           solution: widget.solution,
+          acSolution: widget.acSolution,
+          complexWireCurrents: _cachedComplexWireCurrents,
+          showWireCurrents: widget.showWireCurrents,
           selectedPartId: widget.selectedPartId,
           highlightedPartIds: widget.highlightedPartIds,
           highlightedNodes: widget.highlightedNodes,
@@ -1028,8 +1229,10 @@ class _SchematicCanvasState extends State<SchematicCanvas> {
           gridLineColor: tokens.outline,
           gridDotColor: tokens.outlineStrong,
           partValueColor: tokens.inkMuted,
-          probeWireFrom: activeProbe?.wireCurrent?.from,
-          probeWireTo: activeProbe?.wireCurrent?.to,
+          probeWireFrom:
+              activeProbe?.acWireCurrent?.from ?? activeProbe?.wireCurrent?.from,
+          probeWireTo:
+              activeProbe?.acWireCurrent?.to ?? activeProbe?.wireCurrent?.to,
           probeWireColor: tokens.accent,
           probeNodePoint: activeProbe?.nodePoint,
           redProbePoint: widget.multimeterActive ? widget.redProbePoint : null,

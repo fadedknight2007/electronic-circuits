@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../utils/equation_formatter.dart';
 import '../utils/grid_geometry.dart';
 import '../utils/typography.dart';
+import '../utils/wire_currents.dart';
 
 /// Placement result for one non-overlapping node voltage label.
 class NodeLabelPlacement {
@@ -35,6 +36,9 @@ class SchematicPainter extends CustomPainter {
     required this.colorScheme,
     this.nodeOfPoint,
     this.solution,
+    this.acSolution,
+    this.complexWireCurrents,
+    this.showWireCurrents = false,
     this.selectedPartId,
     this.highlightedPartIds = const {},
     this.highlightedNodes = const {},
@@ -78,6 +82,9 @@ class SchematicPainter extends CustomPainter {
   final ColorScheme colorScheme;
   final Map<GridPoint, String>? nodeOfPoint;
   final Solution? solution;
+  final AcSolution? acSolution;
+  final ComplexWireCurrents? complexWireCurrents;
+  final bool showWireCurrents;
   final String? selectedPartId;
   final Set<String> highlightedPartIds;
   final Set<String> highlightedNodes;
@@ -216,6 +223,7 @@ class SchematicPainter extends CustomPainter {
     required GridGeometry geometry,
     Map<GridPoint, String>? nodeOfPoint,
     Solution? solution,
+    AcSolution? acSolution,
     bool showNodeBadges = true,
   }) {
     if (!showNodeBadges || nodeOfPoint == null) return const [];
@@ -289,10 +297,11 @@ class SchematicPainter extends CustomPainter {
 
     for (final node in sortedNodes) {
       final anchor = geometry.toOffset(repPoint[node]!);
+      final acVoltage = acSolution?.nodeVoltages[node];
       final voltage = solution?.nodeVoltages[node];
-      final text = voltage != null
-          ? 'N$node: ${formatVoltage(voltage)}'
-          : 'N$node';
+      final text = acVoltage != null
+          ? 'N$node: ${formatAcPhasorPolar(acVoltage, 'V')}'
+          : (voltage != null ? 'N$node: ${formatVoltage(voltage)}' : 'N$node');
       final estWidth = text.length * 6.8 + 12.0;
       const estHeight = 22.0;
       final hw = estWidth / 2;
@@ -382,6 +391,7 @@ class SchematicPainter extends CustomPainter {
     required GridGeometry geometry,
     Map<GridPoint, String>? nodeOfPoint,
     Solution? solution,
+    AcSolution? acSolution,
     bool showNodeBadges = true,
     bool showReferenceArrows = true,
   }) {
@@ -487,6 +497,7 @@ class SchematicPainter extends CustomPainter {
       geometry: geometry,
       nodeOfPoint: nodeOfPoint,
       solution: solution,
+      acSolution: acSolution,
       showNodeBadges: showNodeBadges,
     );
     for (final p in placements) {
@@ -584,6 +595,10 @@ class SchematicPainter extends CustomPainter {
 
     if (showNodeBadges && nodeOfPoint != null) {
       _drawNodeBadges(canvas);
+    }
+
+    if (showWireCurrents && complexWireCurrents != null) {
+      _drawComplexWireCurrents(canvas);
     }
 
     if (meterWireMarkerOffset != null) {
@@ -1402,6 +1417,7 @@ class SchematicPainter extends CustomPainter {
       geometry: geometry,
       nodeOfPoint: nodeOfPoint,
       solution: solution,
+      acSolution: acSolution,
       showNodeBadges: showNodeBadges,
     );
 
@@ -1592,12 +1608,72 @@ class SchematicPainter extends CustomPainter {
     }
   }
 
+  void _drawComplexWireCurrents(Canvas canvas) {
+    final cwc = complexWireCurrents;
+    if (cwc == null) return;
+    final arrowColor = colorScheme.primary;
+    final bgColor = nodeBadgeBackgroundColor ?? colorScheme.surface;
+    final fgColor = nodeBadgeForegroundColor ?? colorScheme.onSurface;
+
+    for (final seg in cwc.segments) {
+      final a = geometry.toOffset(seg.from);
+      final b = geometry.toOffset(seg.to);
+      final diff = b - a;
+      final len = diff.distance;
+      if (len < 18.0) continue;
+      final dir = Offset(diff.dx / len, diff.dy / len);
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+      final perp = Offset(-dir.dy, dir.dx);
+
+      if (!seg.isZero) {
+        final tip = mid + dir * 6.0;
+        final back = mid - dir * 5.0;
+        final wingPaint = Paint()
+          ..color = arrowColor
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke;
+        canvas.drawLine(tip, back + perp * 4.5, wingPaint);
+        canvas.drawLine(tip, back - perp * 4.5, wingPaint);
+      }
+
+      final label = seg.isZero ? '0 A' : formatAcPhasorPolar(seg.current, 'A');
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: engineeringTextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            color: seg.isZero ? fgColor.withValues(alpha: 0.72) : arrowColor,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final labelOffset = perp.dy < 0 ? perp : Offset(-perp.dx, -perp.dy);
+      final center = mid + labelOffset * 13.0;
+      final rect = Rect.fromCenter(
+        center: center,
+        width: tp.width + 6,
+        height: tp.height + 3,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+        Paint()..color = bgColor.withValues(alpha: 0.92),
+      );
+      tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+    }
+  }
+
   @override
   bool shouldRepaint(covariant SchematicPainter oldDelegate) {
     return oldDelegate.schematic != schematic ||
         oldDelegate.geometry.canvasSize != geometry.canvasSize ||
         oldDelegate.nodeOfPoint != nodeOfPoint ||
         oldDelegate.solution != solution ||
+        oldDelegate.acSolution != acSolution ||
+        oldDelegate.complexWireCurrents != complexWireCurrents ||
+        oldDelegate.showWireCurrents != showWireCurrents ||
         oldDelegate.selectedPartId != selectedPartId ||
         oldDelegate.highlightedPartIds != highlightedPartIds ||
         oldDelegate.highlightedNodes != highlightedNodes ||
